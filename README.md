@@ -1,12 +1,16 @@
-# Behavioral Guard
+# Behavioral Guard 3.0.0
 
-Learn your normal typing and mouse habits, then watch for changes on this Windows PC.
+Behavioral Guard learns how you type and move your mouse on Windows. If your activity changes, it asks whether it’s you. The Android app lets you answer from your phone.
 
 ## Run on another PC
 
 Extract the complete `BehavioralGuard.zip` to a writable folder on a 64-bit Windows 10 or 11 PC. Open **Start BehaviorGuard.cmd**. The `runtime` folder includes Python, Tkinter, and the app's packages. The desktop app can start offline. From a source-only checkout, install 64-bit Python 3.12 with Tkinter and the Python launcher, then run **Setup from source.cmd** once to install the dependencies.
 
-A fresh extraction starts with a new `data` folder. To bring over your training and settings, close both copies and copy `data/profiles` and `data/settings.json` from the earlier copy into the new one. Open **Profile → Phone alerts → Pair phone** if this installation needs a new phone pairing.
+### Moving from 2.1.0
+
+Extract version 3 into a separate folder. Close both apps before copying anything. To keep your training, **copy** the old `data/profiles` folder, `data/settings.json` and, if present, `data/profile.json` into the new app’s `data` folder. Create that folder first if needed. Keep the originals in place. Open one version at a time. On a fresh Windows installation, pair your phone again in **Profile & phone**. Only one PC instance can listen on port 8766 at a time.
+
+Install the new Android APK over the previous version to keep its pairing. After an upgrade, open the app and tap **Listen for alerts** if listening has paused.
 
 ## How to use it
 
@@ -17,19 +21,23 @@ A fresh extraction starts with a new `data` folder. To bring over your training 
 5. Type and move your mouse normally, here or in your other apps. The timer shows how much time is left. **Pause** saves your progress.
 6. When there is enough training, protection starts automatically. If more activity is needed, your progress is kept and the app asks for another session.
 
-After pausing, open **Overview** and choose **Start protection** to resume. To record more of your usual behavior, open **Training** and choose **Add training**. Your earlier training is kept. Existing profiles and passwords still work.
+After pausing, choose **Start protection** on the dashboard. To record more training, open **Training** and choose **Add training**. Your earlier training is kept.
 
-## Where to find things
+## Reading the dashboard
 
-| Page | What it is for |
+The top card shows what’s running and what to do next. The header shows the phone connection. **Pause** is available on every page. Selecting **Mouse maps**, **Alerts & activity** or **Alert settings** in the sidebar takes you straight to that part of the dashboard.
+
+| Card | What it means |
 | --- | --- |
-| Overview | Start or pause protection, see live activity, and choose alert timing. |
-| Training | Choose a duration, start a session, or add more training. |
-| Mouse maps | Compare the saved pattern with current mouse activity. |
-| Alerts & history | Read the latest alert, view typing changes, and review recent activity. |
-| Profile | Create or delete a profile and see what is saved. |
+| Typing speed and key hold time | Physical presses per second and how long you hold a key. A dash means there’s no reading yet. |
+| Mouse speed and time at edges | Average speed while moving and the share of sampled time near a screen edge. |
+| Typing changes | Blue shows changes in speed. Mint shows changes in rhythm. Each point represents a check with typing data. The score measures how different the activity looks, not the probability that it’s you. |
+| Mouse maps | Compare your approved pattern with activity recorded while protection was on. Warmer areas mean more time there. Each map uses its own peak. |
+| Latest alert and recent activity | The last alert for this profile includes the comparison saved at that time. The activity list covers this app session. |
+| Alert delay and mouse checks | Pick how long to wait and whether mouse checks pause while you type. |
+| Training and saved measurements | Check readiness, typical measurements from saved samples, and the limits for individual key holds and mouse bursts. |
 
-Violet highlights actions, mint marks active checks, and red marks errors or destructive actions. Activity cards use distinct colors. The dashboard uses Anton for headings and Chakra Petch for controls and body text. Motion follows the Windows animation setting. **Pause** is available in the header on every page.
+**Training** has the duration, progress, consent and optional practice box. Use **Profile & phone** for profiles, phone pairing, a safe test alert and privacy details. The app uses Inter on Windows and Android. Violet indicates actions, mint marks active checks and red marks errors and destructive actions. Animations respect Windows and Android motion settings.
 
 Password boxes, questions and error messages use the same dark theme. Passwords are hidden by default; use **Show password** to reveal them. Enter continues and Escape cancels. Cancelling a password box does not display an incorrect-password error.
 
@@ -37,7 +45,7 @@ The launcher shows a short starting screen, then opens the app. Its terminal clo
 
 ## What gets checked
 
-Phone alerts are available under **Profile → Phone alerts**. Install **BehavioralGuard.apk** and pair it with the desktop QR code. Enter the code shown on the desktop to approve activity on your phone. See **Phone_Setup.md** for setup and the safe test alert.
+Phone alerts are available under **Profile & phone**. Install **BehavioralGuard.apk** from the ZIP or **BehavioralGuard-Android.apk** from the release page and pair it with the desktop QR code. Enter the code shown on the desktop to approve activity on your phone. See **Phone_Setup.md** for setup and the safe test alert.
 
 - Individual key hold times, including a key that is still being held.
 - Typing speed, measured as key presses per second over a rolling two-second window.
@@ -46,20 +54,20 @@ Phone alerts are available under **Profile → Phone alerts**. Install **Behavio
 
 Mouse protection checks speed, movement outside your recorded areas, and how long the cursor stays still. Screen-edge time and direction measurements are also recorded.
 
-**Typing speed and rhythm have separate lines** on **Alerts & history**. Blue shows speed changes; mint shows rhythm changes. Either can raise the graph above the alert level. A speed or rhythm change must continue for the selected 2.5 / 5 / 7.5-second delay before the identity question appears. Stopping typing is not a slow-typing alert.
+**Typing speed and rhythm have separate lines** on the **Dashboard**. Blue shows speed changes; mint shows rhythm changes. Either can raise the graph above the alert level. A speed or rhythm change must continue for the selected 2.5 / 5 / 7.5-second delay before the identity question appears. Stopping typing is not a slow-typing alert.
 
 Speed is compared with the range learned for the selected profile. Faster and slower typing can trigger an alert; random letters typed at your normal pace can still look normal. Direct speed samples are saved during training or approved updates. Older profiles get an initial estimate from their saved time between key presses; use **Add training** to record direct measurements. Key hold detection stays separate. Holding a key for repeated characters does not count as many new key presses, and Shift/Ctrl/Alt do not inflate typing speed.
 
 ## Mouse checks while typing
 
-On **Overview**, choose one of the rounded buttons under **Mouse checks while typing**:
+On the **Dashboard**, choose one of the rounded buttons under **Mouse checks while typing**:
 
 - **Check both:** typing and mouse checks run together, including mouse idle checks.
-- **Pause mouse while typing:** mouse speed, area and idle alerts pause while you type or hold a typing key. They resume after 1.5 seconds without typing, with fresh mouse timers. This is the default for profiles without a saved choice.
+- **Pause mouse checks** pauses mouse speed, area and idle alerts while you type or hold a typing key. They resume after 1.5 seconds without typing, with fresh mouse timers. This is the default for profiles without a saved choice.
 
 The choice is saved separately for each profile. Changing it does not stop typing-speed or key-hold checks. Mouse maps continue recording separately, and training still collects both inputs. The app discards mouse-speed bursts from the suspended period so they cannot cause an alert on resume.
 
-**Mouse-speed alerts are immediate:** when a measured burst exceeds the saved maximum, the app asks whether it is you. The maximum is stored per profile and is not shown as an extra dashboard value.
+**Mouse-speed alerts are immediate:** when a measured burst exceeds the saved maximum, the app asks whether it is you. The maximum is stored per profile and appears under **Saved mouse activity**.
 
 **Key hold alerts are immediate above twice the saved maximum.** With a saved maximum of 500 ms, 1,000 ms is accepted and 1,001 ms triggers the question, even while the key is still held. Modifier keys such as Ctrl and Shift are excluded from this rule.
 
@@ -73,7 +81,7 @@ The choice is saved separately for each profile. Changing it does not stop typin
 
 These names follow the requested timing order. Mouse-speed and double-maximum key-hold checks remain immediate in every mode.
 
-Alerts show **Is this you?** and a short reason in a centered prompt over the dimmed Windows desktop. The prompt runs on your normal Windows desktop. Choosing **No, lock PC** requests the real Windows lock screen. The latest reason and comparison measurements are saved with the profile and shown on **Overview** and **Alerts & history**.
+Alerts show **Is this you?** and a short reason in a centered prompt over the dimmed Windows desktop. The prompt runs on your normal Windows desktop. Choosing **No, lock PC** requests the real Windows lock screen. The latest reason and comparison measurements are saved with the profile and shown on the **Dashboard**.
 
 ## “Is this you?”
 
@@ -87,15 +95,15 @@ Open the app normally from your Desktop using **Start BehaviorGuard.cmd**. A cop
 
 The Yes response is manual confirmation. Anyone using the unlocked PC can select it, so this prototype should be used alongside your normal Windows security.
 
-Older profiles did not save actual peak speed. They get a conservative initial cap from their saved mouse measurements. Use **Learn more** to calibrate the actual maximum from a new timed learning period. Existing passwords, training samples and heat maps are preserved.
+Older profiles did not save actual peak speed. They get a conservative initial cap from their saved mouse measurements. Use **Add training** to calibrate the actual maximum from a new timed learning period. Existing passwords, training samples and heat maps are preserved.
 
 ## Mouse maps are saved
 
-On **Mouse maps**, each profile has two maps side by side: **Saved pattern** on the left and **Current activity** on the right. Current activity is saved separately. The saved pattern changes during training or after you approve new behavior. Both maps are saved every five seconds while running and on pause, close, switching profiles or handling an alert. Reopening restores your selected profile and maps.
+Under **Mouse maps** on the dashboard, each profile has two maps side by side: **Saved pattern** on the left and **Current activity** on the right. Current activity is saved separately. The saved pattern changes during training or after you approve new behavior. Both maps are saved every five seconds while running and on pause, close, switching profiles or handling an alert. Reopening restores your selected profile and maps.
 
 Different monitor arrangements have separate maps, including layouts with negative desktop coordinates. A layout with no recorded pattern is treated as unrecorded until you train or approve its areas.
 
-**Clear current activity** clears only the right-hand map for the current screen arrangement, after confirmation. Your saved pattern and detection limits are kept.
+**Clear current map** clears only the right-hand map for the current screen arrangement, after confirmation. Your saved pattern and detection limits are kept.
 
 The saved 48 x 27 time grid is smoothed with a Gaussian neighborhood and interpolated for display, producing orange centers with yellow, green and blue surrounding areas. The exact same smoothed recorded heat drives detection; the current map does not affect the limits. No full cursor path is saved.
 
@@ -110,13 +118,13 @@ The saved 48 x 27 time grid is smoothed with a Gaussian neighborhood and interpo
 - **Duration:** how long the training session runs.
 - **Alert timing:** Low / Balanced / High select 2.5 / 5 / 7.5 seconds for timed checks.
 - **Mouse speed:** average speed while moving, in pixels per second.
-- **Typing speed:** physical key presses per second, shown on Overview, Training and Alerts & history.
-- **Key hold time:** average press-to-release time, in milliseconds.
+- **Typing speed:** physical key presses per second, shown on the dashboard and in Training.
+- **Key hold time:** how long the current key has been down, the average for the current interval or the most recent released key, in milliseconds.
 - **Time near screen edges:** percentage of recently sampled time near an edge.
 
 ## Saving and errors
 
-The original profile stays in `data/profile.json`; additional profiles are in `data/profiles/`. They store measurements, the learning timer, approved cursor areas, saved mouse maps, and a salted password hash. Existing measurements and password hashes are preserved. No typed text or saved list of key identities is stored. Practice text is cleared when paused.
+If present, the original profile stays in `data/profile.json`; additional profiles are in `data/profiles/`. They store measurements, the learning timer, approved cursor areas, saved mouse maps, and a salted password hash. Existing measurements and password hashes are preserved. No typed text or saved list of key identities is stored. Practice text is cleared when paused.
 
 Models are prepared in the background to keep the interface responsive. If a tracking or training callback fails, the app pauses and reports the error instead of silently stopping its timer. Details are written to `data/errors.log`; fatal Python errors are recorded in `data/fatal-errors.log`. The next timer callback still runs so the interface can recover.
 
@@ -127,8 +135,10 @@ An abrupt crash can lose up to the last five seconds since the most recent autom
 Requires Windows, Python with Tkinter, and the packages in `requirements.txt`. No extra packages were added for these changes.
 
 ```powershell
-python -m pip install --target .packages -r requirements.txt
-python -m unittest discover -v
+# With the portable ZIP
+.\runtime\python.exe -E -s -B -m unittest discover -v
+# With Setup from source.cmd
+.\.venv\Scripts\python.exe -m unittest discover -v
 ```
 
 Tests use simulated input, temporary profiles, and a controllable clock. The Windows lock action is replaced with a test substitute. Coverage includes raw key-mashing traces, rolling typing speed, speed-only alerts and graph lines, both mouse modes, fresh timers after typing, training, saved maps, the grace period, lock errors, compact-window layouts and dialogs. Running tests does not lock the real PC or change your profiles.

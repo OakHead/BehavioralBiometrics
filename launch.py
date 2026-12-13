@@ -10,7 +10,7 @@ import queue
 import threading
 import time
 import traceback
-from branding import APP_NAME, STARTUP_TITLE
+from branding import APP_NAME, STARTUP_TITLE, VERSION
 
 BASE = Path(__file__).resolve().parent
 DATA = BASE/'data'
@@ -51,9 +51,10 @@ def show_existing_window():
 class Starter:
     def __init__(self, root, directory=DATA, loader=None):
         import tkinter as tk
-        from tkinter import ttk
-        from branding import load_logo, set_icon
-        from ui_theme import configure, Surface, PANEL, TEXT, LAVENDER, RED, TITLE_FONT, BODY_FONT
+        from branding import set_icon
+        from visuals import Beacon
+        from ui_theme import (configure, Surface, HERO, TEXT, LAVENDER, RED, TITLE_FONT,
+                              MOTION, VIOLET, ACCENT, FIELD, px, face, blend)
         self.root, self.directory = root, Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.loader = loader or (lambda: importlib.import_module('app'))
@@ -62,29 +63,53 @@ class Starter:
         self.ready = self.failed = False
         root.title(STARTUP_TITLE)
         configure(root)
-        width, height = 510, 235
+        width, height = px(510), px(250)
         root.geometry(f'{width}x{height}+{max(0, (root.winfo_screenwidth()-width)//2)}+{max(0, (root.winfo_screenheight()-height)//2)}')
-        self.frame = Surface(root, padding=24)
-        self.frame.pack(fill='both', expand=True, padx=12, pady=12)
+        self.frame = Surface(root, padding=px(23), color=HERO, border='#55416f', radius=px(28))
+        self.frame.pack(fill='both', expand=True, padx=px(10), pady=px(10))
         body = self.frame.body
         set_icon(root)
-        heading = tk.Frame(body, bg=PANEL)
+        heading = tk.Frame(body, bg=HERO)
         heading.pack(fill='x')
-        self.logo = load_logo(root, 42)
-        if self.logo is not None:
-            tk.Label(heading, image=self.logo, bg=PANEL).pack(side='left', padx=(0, 10))
-        tk.Label(heading, text=APP_NAME, bg=PANEL, fg=LAVENDER,
-                 font=(TITLE_FONT, 23)).pack(side='left')
-        self.status = tk.StringVar(value='Getting the app ready...')
-        self.status_label = tk.Label(body, textvariable=self.status, bg=PANEL, fg=TEXT,
-                                    wraplength=420, justify='left', font=(BODY_FONT, 11))
-        self.status_label.pack(anchor='w', pady=(12, 10))
+        self.beacon = Beacon(heading, px(105), MOTION, startup=True)
+        self.beacon.pack(side='left', padx=(0, px(18)))
+        copy = tk.Frame(heading, bg=HERO)
+        copy.pack(side='left', expand=True, fill='x')
+        tk.Label(copy, text=APP_NAME, bg=HERO, fg=TEXT,
+                 font=(TITLE_FONT, -px(25))).pack(anchor='w')
+        tk.Label(copy, text='Windows   /   '+VERSION, bg=HERO, fg=LAVENDER,
+                 font=face(13)).pack(anchor='w')
+        self.status = tk.StringVar(value='Getting your dashboard ready…')
+        self.status_label = tk.Label(body, textvariable=self.status, bg=HERO, fg=TEXT,
+                                     wraplength=px(418), justify='left', font=face(14))
+        self.status_label.pack(anchor='w', pady=(px(14), px(10)))
         self.error_color = RED
-        self.bar = ttk.Progressbar(body, mode='indeterminate', style='Enroll.Horizontal.TProgressbar')
-        self.bar.pack(fill='x', pady=4)
-        self.bar.start(12)
+        self.bar = tk.Canvas(body, height=px(4), bg=FIELD, highlightthickness=0, bd=0)
+        self.bar.pack(fill='x')
+        self.pulse_timer = None
+        self.pulse_colors = [blend(VIOLET, ACCENT, i/28) for i in range(29)]
+
+        def animate():
+            self.pulse_timer = None
+            width = max(px(300), self.bar.winfo_width())
+            block = width/3 if MOTION else width
+            start = ((time.monotonic()-self.started) % 1.4)/1.4*(width+block)-block if MOTION else 0
+            self.bar.delete('all')
+            for index, color in enumerate(self.pulse_colors):
+                x = start+index*block/29
+                self.bar.create_rectangle(x, 0, x+block/29+1, px(5), outline='', fill=color)
+            if MOTION:
+                self.pulse_timer = self.bar.after(24, animate)
+        self.bar.bind('<Destroy>', lambda event: self.stop_motion())
+        self.bar.bind('<Map>', lambda event: animate() if self.pulse_timer is None else None)
         root.lift()
         root.after(100, self.start_worker)
+
+    def stop_motion(self):
+        if self.pulse_timer is not None:
+            self.bar.after_cancel(self.pulse_timer)
+            self.pulse_timer = None
+        self.beacon.stop()
 
     def record(self, text):
         try:
@@ -107,7 +132,8 @@ class Starter:
 
     def fail(self, detail):
         self.failed = True
-        self.bar.stop()
+        self.stop_motion()
+        self.bar.pack_forget()
         self.status_label.configure(fg=self.error_color)
         try:
             with (self.directory/'startup-error.log').open('a', encoding='utf-8') as log:
@@ -118,6 +144,11 @@ class Starter:
         self.record('Startup failed. See startup-error.log.')
         reason = detail.strip().splitlines()[-1] if detail.strip() else 'Unknown error.'
         self.status.set(f'Could not start {APP_NAME}.\n'+reason+'\n'+location)
+
+        self.root.update_idletasks()
+        height = self.frame.body.winfo_reqheight()+2*self.frame.padding+40
+        if self.root.winfo_viewable():
+            self.root.geometry(f'{self.root.winfo_width()}x{height}')
 
     def poll(self):
         try:
@@ -131,7 +162,7 @@ class Starter:
             self.fail(error)
             return
         try:
-            self.bar.stop()
+            self.stop_motion()
             self.frame.pack_forget()
             self.application = module.App(self.root)
             self.frame.destroy()

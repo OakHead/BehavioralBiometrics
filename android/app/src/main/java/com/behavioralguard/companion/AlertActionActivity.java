@@ -41,7 +41,7 @@ public class AlertActionActivity extends GuardActivity {
         LinearLayout card = card(root, true);
         card.setFocusableInTouchMode(true);
         if (identifier == null || alert == null || !identifier.equals(alert.optString("id"))) {
-            title(card, "Request ended", 30);
+            title(card, "Request ended", 24);
             text(card, "This approval request is no longer available.", 16, RED, false);
             button(card, "Close", 0, view -> finish());
             return;
@@ -50,13 +50,17 @@ public class AlertActionActivity extends GuardActivity {
         boolean test = "test".equals(alert.optString("kind"));
         Client.prefs(this).edit().putString("presented", identifier).apply();
         boolean confirmDeny = getIntent().getBooleanExtra("deny", false);
-        title(card, test ? "Test approval" : "Is this you?", 35);
-        text(card, "PC · " + Client.prefs(this).getString("pc", "Your PC"), 14, TEAL, true);
-        text(card, alert.optString("reason"), 16, MUTED, false);
+        eyebrow(card, test ? "TEST REQUEST" : "PC APPROVAL", test ? TEAL : AMBER);
+        title(card, test ? "Try a test alert" : "Is this you?", 27);
+        text(card, Client.prefs(this).getString("pc", "Your PC"), 15, TEAL, true);
+        text(card, test ? "Neither answer will lock your PC." : alert.optString("reason"), 16, TEXT, false);
+        LinearLayout response = card(root, false);
         if (confirmDeny) {
-            text(card, test ? "This test will leave the PC unlocked." : "Denying this request locks the PC.", 15, MUTED, false);
+            title(response, test ? "Deny this test?" : "Deny this request?", 20);
+            text(response, test ? "Your PC will stay unlocked." : "This asks Windows to lock your PC.", 15, MUTED, false);
         } else {
-            text(card, "Enter the three-digit code shown on your PC.", 15, TEXT, false);
+            title(response, "Enter the PC code", 20);
+            text(response, "Type the three digits shown on your PC.", 14, MUTED, false);
             code = new EditText(this);
             code.setId(View.generateViewId());
             code.setTextColor(TEXT);
@@ -71,21 +75,23 @@ public class AlertActionActivity extends GuardActivity {
             code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(3)});
             code.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
             code.setImeOptions(EditorInfo.IME_ACTION_DONE);
-            code.setBackground(gradient(FIELD, PANEL, 14));
-            card.addView(code, new LinearLayout.LayoutParams(-1, dp(70)));
+            code.setBackground(gradient(0xff141221, 0xff201831, 16));
+            code.setMinHeight(dp(72));
+            response.addView(code, new LinearLayout.LayoutParams(-1, -2));
             code.setOnEditorActionListener((view, action, event) -> {
                 if (action == EditorInfo.IME_ACTION_DONE) { send(true); return true; }
                 return false;
             });
-            verify = button(card, "Verify code", 1, view -> send(true));
+            verify = button(response, "Verify code", 1, view -> send(true));
         }
-        message = text(card, "", 14, RED, false);
+        message = text(response, "", 14, RED, false);
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         message.setVisibility(View.GONE);
-        deny = button(card, test ? "Deny test" : "Deny request", -1, view -> send(false));
-        button(card, "Later", 0, view -> finish());
+        deny = button(response, test ? "Deny test" : "Deny and lock PC", -1, view -> send(false));
+        button(response, "Later", 0, view -> finish());
         card.requestFocus();
         reveal(card, 0);
+        reveal(response, 55);
     }
 
     private void showError(String error) {

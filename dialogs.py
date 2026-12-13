@@ -5,7 +5,7 @@ import os
 import tkinter as tk
 from types import SimpleNamespace
 from branding import load_logo
-from ui_theme import BG, PANEL, TEXT, MUTED, ACCENT, RED, HERO, BORDER, VIOLET, TITLE_FONT, BODY_FONT, Surface, Button, Check, field
+from ui_theme import face, px, BG, PANEL, TEXT, MUTED, ACCENT, RED, HERO, BORDER, VIOLET, TITLE_FONT, Surface, Button, Check, field
 
 
 def show_dimmer(window):
@@ -44,7 +44,7 @@ class Dialog(tk.Toplevel):
             self.attributes('-topmost', True)
         elif parent.winfo_viewable():
             self.transient(parent)
-        width = min(560 if desktop_alert else 500, max(320, self.winfo_screenwidth()-72))
+        width = min(px(560 if desktop_alert else 500), max(320, self.winfo_screenwidth()-72))
         self.content = Surface(self, padding=24, radius=20, border=VIOLET if desktop_alert else BORDER)
         self.content.pack(fill='both', expand=True, padx=12, pady=12)
         body = self.content.body
@@ -54,10 +54,10 @@ class Dialog(tk.Toplevel):
         if self.logo is not None:
             tk.Label(heading, image=self.logo, bg=PANEL).pack(side='left', padx=(0, 12))
         self.heading = tk.Label(heading, text=title, bg=PANEL, fg=RED if error else TEXT,
-                                font=(TITLE_FONT, 21), wraplength=width-130, anchor='w', justify='left')
+                                font=(TITLE_FONT, -px(23)), wraplength=width-130, anchor='w', justify='left')
         self.heading.pack(side='left', fill='x', expand=True)
         self.message_label = tk.Label(body, text=message, bg=PANEL, fg=MUTED,
-                                     font=(BODY_FONT, 11), wraplength=width-84, justify='left', anchor='w')
+                                     font=face(15), wraplength=width-84, justify='left', anchor='w')
         self.message_label.pack(fill='x', pady=(18, 16))
         self.code_panel = None
         if code is not None:
@@ -65,9 +65,9 @@ class Dialog(tk.Toplevel):
             self.code_panel.pack(fill='x')
             verification = self.code_panel.body
             tk.Label(verification, text=code, bg=HERO, fg=ACCENT,
-                     font=(TITLE_FONT, 35)).pack()
+                     font=(TITLE_FONT, -px(42))).pack()
             tk.Label(verification, text='Enter this code on your paired phone.', bg=HERO, fg=TEXT,
-                     font=(BODY_FONT, 10)).pack()
+                     font=face(14)).pack()
         self.value = tk.StringVar(self)
         self.entry = None
         if entry:
@@ -93,12 +93,20 @@ class Dialog(tk.Toplevel):
         if not desktop_alert:
             self.bind('<Return>', lambda event: self.submit())
         self.bind('<Escape>', lambda event: self.cancel())
+        self.dialog_width = width
         self.geometry(f'{width}x300')
+        self.content.body.bind('<Configure>', self._fit, add='+')
         self.update_idletasks()
+        self._fit()
+
+    def _fit(self, event=None):
+        # Embedded controls such as the phone code panel settle after mapping.
+        width = self.dialog_width
         height = max(220, self.content.body.winfo_reqheight()+72)
+        parent = self.parent
         x = parent.winfo_rootx()+(parent.winfo_width()-width)//2
         y = parent.winfo_rooty()+(parent.winfo_height()-height)//2
-        if desktop_alert or not parent.winfo_viewable():
+        if self.desktop_alert or not parent.winfo_viewable():
             x, y = (self.winfo_screenwidth()-width)//2, (self.winfo_screenheight()-height)//2
         x = max(12, min(x, self.winfo_screenwidth()-width-12))
         y = max(12, min(y, self.winfo_screenheight()-height-48))

@@ -10,12 +10,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -26,7 +23,10 @@ public class MainActivity extends GuardActivity {
     private TextView headline, status, reason, alertTitle, alertState;
     private EditText pairing;
     private LinearLayout pairingCard, alertCard;
-    private Button connect, listenButton, forgetButton;
+    private Button connect, listenButton, forgetButton, scanButton, alternateScan, pairButton;
+    private TextView pairingTitle, pairingGuide, settingsTitle;
+    private LinearLayout controls;
+    private DeviceLinkView devices;
     private String currentAlert = "", lastPresented = "";
     private String pairingError = "";
     private boolean pairingInProgress;
@@ -45,67 +45,46 @@ public class MainActivity extends GuardActivity {
         brand(root);
 
         LinearLayout hero = card(root, true);
-        LinearLayout heroRow = new LinearLayout(this);
-        heroRow.setGravity(Gravity.CENTER_VERTICAL);
-        hero.addView(heroRow, new LinearLayout.LayoutParams(-1, -2));
-        LinearLayout copy = new LinearLayout(this);
-        copy.setOrientation(LinearLayout.VERTICAL);
-        heroRow.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        alertState = text(copy, "Phone alerts off", 12, LAVENDER, true);
-        headline = title(copy, "Pair your PC", 33);
-        status = text(copy, "", 15, MUTED, false);
-
-        FrameLayout radar = new FrameLayout(this);
-        LinearLayout.LayoutParams signal = new LinearLayout.LayoutParams(dp(102), dp(108));
-        signal.setMarginStart(dp(8));
-        heroRow.addView(radar, signal);
-        radar.addView(new ShieldSignal(), new FrameLayout.LayoutParams(-1, -1));
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.shield);
-        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        radar.addView(logo, new FrameLayout.LayoutParams(dp(43), dp(43), Gravity.CENTER));
+        devices = new DeviceLinkView(this);
+        hero.addView(devices, new LinearLayout.LayoutParams(-1, dp(100)));
+        alertState = eyebrow(hero, "PHONE ALERTS", LAVENDER);
+        centered(alertState);
+        headline = title(hero, "Connect your PC", 26);
+        centered(headline);
+        status = text(hero, "", 14, MUTED, false);
+        centered(status);
+        scanButton = button(hero, "Scan QR code", 1, view -> scan());
+        listenButton = button(hero, "Listen for alerts", 1, view -> toggleListening());
         reveal(hero, 0);
 
-        alertCard = card(root, true);
-        alertTitle = title(alertCard, "Approval request", 24);
+        alertCard = card(root, false);
+        eyebrow(alertCard, "NEEDS YOUR REPLY", AMBER);
+        alertTitle = title(alertCard, "Is this you?", 21);
         reason = text(alertCard, "", 15, MUTED, false);
         button(alertCard, "Review request", 1, view -> openApproval(false));
         alertCard.setVisibility(View.GONE);
 
-        LinearLayout controls = card(root, false);
-        title(controls, "Phone alerts", 22);
-        listenButton = button(controls, "Listen for alerts", 1, view -> toggleListening());
-        button(controls, "Notification settings", 0, view -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
-        button(controls, "Pair a PC", 0, view -> {
-            if (pairingCard.getVisibility() != View.VISIBLE) {
-                pairingCard.setVisibility(View.VISIBLE);
-                reveal(pairingCard, 0);
-            }
-            pairingCard.post(() -> pairingCard.requestRectangleOnScreen(
-                new android.graphics.Rect(0, 0, pairingCard.getWidth(), dp(200)), false));
-        });
-        reveal(controls, 45);
-
         pairingCard = card(root, false);
-        title(pairingCard, "Pair with your PC", 22);
-        text(pairingCard, "On the PC, open Profile → Phone alerts → Pair phone. Keep both devices on the same network.", 14, MUTED, false);
-        button(pairingCard, "Scan pairing QR", 1, view -> scan());
+        pairingTitle = title(pairingCard, "Use a link instead", 18);
+        pairingGuide = text(pairingCard, "", 14, MUTED, false);
+        alternateScan = button(pairingCard, "Scan QR code", 1, view -> scan());
         pairing = new EditText(this);
         pairing.setTextSize(15);
         pairing.setTextColor(TEXT);
         pairing.setHintTextColor(MUTED);
-        pairing.setHint("Paste a pairing link");
+        pairing.setHint("Paste the pairing link");
         pairing.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         pairing.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         pairing.setSingleLine(true);
         pairing.setTypeface(bodyFont());
-        pairing.setPadding(dp(12), dp(10), dp(12), dp(10));
-        pairing.setBackground(shape(FIELD, 12));
-        pairingCard.addView(pairing, new LinearLayout.LayoutParams(-1, dp(52)));
+        pairing.setPadding(dp(14), dp(10), dp(14), dp(10));
+        pairing.setBackground(gradient(0xff141221, 0xff1a1729, 12));
+        pairing.setMinHeight(dp(50));
+        pairingCard.addView(pairing, new LinearLayout.LayoutParams(-1, -2));
         connect = button(pairingCard, "Connect with link", 0, view -> connect());
         TextView pairingStatus = text(pairingCard, "", 14, RED, false);
         pairingStatus.setVisibility(View.GONE);
+        pairingStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         pairingStatus.setTag("pairingStatus");
         forgetButton = button(pairingCard, "Forget this PC", -1, view -> {
             stopService(new Intent(this, ListenService.class));
@@ -115,8 +94,24 @@ public class MainActivity extends GuardActivity {
             refreshStatus(false);
         });
         if (Client.prefs(this).contains("secret")) pairingCard.setVisibility(View.GONE);
-        else reveal(pairingCard, 85);
+        else reveal(pairingCard, 65);
+
+        controls = card(root, false);
+        settingsTitle = eyebrow(controls, "SETTINGS", LAVENDER);
+        button(controls, "Notification settings", 0,
+            view -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        pairButton = button(controls, "Manage pairing", 0, view -> {
+            if (pairingCard.getVisibility() != View.VISIBLE) {
+                pairingCard.setVisibility(View.VISIBLE);
+                reveal(pairingCard, 0);
+            }
+            pairingCard.post(() -> pairingCard.requestRectangleOnScreen(
+                new android.graphics.Rect(0, 0, pairingCard.getWidth(), pairingCard.getHeight()), false));
+        });
+        reveal(controls, 115);
         readPairingIntent(getIntent());
+        refreshStatus(false);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -150,7 +145,7 @@ public class MainActivity extends GuardActivity {
 
     private void toggleListening() {
         SharedPreferences prefs = Client.prefs(this);
-        if (prefs.getBoolean("listening", false)) {
+        if (ListenService.listening() && prefs.getBoolean("listening", false)) {
             stopService(new Intent(this, ListenService.class));
             prefs.edit().putBoolean("listening", false).remove("alert").apply();
             refreshStatus(false);
@@ -192,6 +187,7 @@ public class MainActivity extends GuardActivity {
     }
 
     private void connect() {
+        if (pairingInProgress) return;
         final String link = pairing.getText().toString();
         pairingInProgress = true;
         pairingError = "";
@@ -229,30 +225,58 @@ public class MainActivity extends GuardActivity {
 
     private void refreshStatus(boolean present) {
         SharedPreferences prefs = Client.prefs(this);
-        boolean paired = prefs.contains("secret"), listening = prefs.getBoolean("listening", false);
-        boolean connected = listening && System.currentTimeMillis() - prefs.getLong("seen", 0) < 45000;
+        boolean paired = prefs.contains("secret");
+        boolean listening = paired && ListenService.listening() && prefs.getBoolean("listening", false);
+        boolean connected = ListenService.connected();
         String error = listening ? prefs.getString("error", "") : "";
-        headline.setText(pairingInProgress ? "Connecting…" : !paired ? "Pair your PC" :
-            !listening ? "Alerts paused" : !error.isEmpty() || !connected ? "Waiting for PC" : "Connected");
-        status.setText(!error.isEmpty() ? error : !paired ? "Pair once to receive approval requests." :
-            "PC · " + prefs.getString("pc", "Your PC"));
+        boolean online = paired && listening && connected && error.isEmpty() && !pairingInProgress;
+        String computer = prefs.getString("pc", "Your PC");
+        String next = pairingInProgress ? "Connecting…" : !paired ? "Connect your PC" :
+            !listening ? "Phone alerts paused" : !online ? "Waiting for your PC" : "Connected";
+        if (!next.contentEquals(headline.getText())) {
+            headline.setText(next);
+            reveal(headline, 0);
+        }
+        devices.setConnected(online);
+        status.setText(!error.isEmpty() ? error : !paired ?
+            "On your PC, open Profile & phone and tap Pair phone. Use the same network." :
+            computer + (online ? " can send you approval requests." : !listening ?
+            " is paired. Turn on alerts to get requests here." : " · Keep Behavioral Guard open on your PC."));
         status.setTextColor(error.isEmpty() ? MUTED : RED);
-        alertState.setText(listening ? "●  Listening for alerts" : "○  Phone alerts off");
-        alertState.setTextColor(listening ? TEAL : LAVENDER);
+        alertState.setText(!paired ? "PHONE SETUP" : online ? "●  LISTENING FOR ALERTS" :
+            listening ? "CONNECTING" : "LISTENING OFF");
+        alertState.setTextColor(online ? TEAL : listening ? AMBER : LAVENDER);
+        scanButton.setVisibility(paired ? View.GONE : View.VISIBLE);
+        scanButton.setEnabled(!pairingInProgress);
+        pairButton.setVisibility(paired ? View.VISIBLE : View.GONE);
+        if (settingsTitle.getVisibility() != (paired ? View.VISIBLE : View.GONE)) {
+            settingsTitle.setVisibility(paired ? View.VISIBLE : View.GONE);
+            controls.setBackground(paired ? gradient(0xff201e33, PANEL, 20) : null);
+            int pad = paired ? dp(18) : 0;
+            controls.setPadding(pad, pad, pad, pad);
+        }
+        alternateScan.setVisibility(paired ? View.VISIBLE : View.GONE);
+        alternateScan.setEnabled(!pairingInProgress);
+        pairingTitle.setText(paired ? "Manage pairing" : "Use a link instead");
+        pairingGuide.setText(paired ? "Scan a new code or paste a link to replace this connection." :
+            "Copy the pairing link from your PC and paste it here.");
         forgetButton.setVisibility(paired ? View.VISIBLE : View.GONE);
+        forgetButton.setEnabled(!pairingInProgress);
+        listenButton.setVisibility(paired ? View.VISIBLE : View.GONE);
         listenButton.setText(listening ? "Pause phone alerts" : "Listen for alerts");
         listenButton.setEnabled(!pairingInProgress);
+        if (!paired) pairingCard.setVisibility(View.VISIBLE);
         TextView pairingStatus = (TextView) pairingCard.findViewWithTag("pairingStatus");
         pairingStatus.setText(pairingError);
         pairingStatus.setVisibility(pairingError.isEmpty() ? View.GONE : View.VISIBLE);
 
-        JSONObject alert = Client.activeAlert(this);
+        JSONObject alert = listening ? Client.activeAlert(this) : null;
         if (alert == null) {
             currentAlert = "";
             alertCard.setVisibility(View.GONE);
         } else {
             currentAlert = alert.optString("id");
-            alertTitle.setText("test".equals(alert.optString("kind")) ? "Test approval" : "Approval request");
+            alertTitle.setText("test".equals(alert.optString("kind")) ? "Test request" : "Is this you?");
             reason.setText(alert.optString("reason"));
             if (alertCard.getVisibility() != View.VISIBLE) {
                 alertCard.setVisibility(View.VISIBLE);

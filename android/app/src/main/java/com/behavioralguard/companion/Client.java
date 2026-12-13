@@ -25,7 +25,7 @@ final class Client {
     static SharedPreferences prefs(Context context) { return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
     static Credentials parse(String link) throws Exception {
         Uri uri = Uri.parse(link.trim());
-        if (!"behavioralguard-v2".equals(uri.getScheme()) || !"pair".equals(uri.getHost())) throw new IOException("Use the V2 pairing code from your PC.");
+        if (!"behavioralguard-v2".equals(uri.getScheme()) || !"pair".equals(uri.getHost())) throw new IOException("Scan the pairing code from Behavioral Guard on your PC.");
         Credentials result = new Credentials();
         result.host = uri.getQueryParameter("host");
         result.port = Integer.parseInt(uri.getQueryParameter("port"));

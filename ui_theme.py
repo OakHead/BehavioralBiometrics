@@ -5,17 +5,43 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, font as tkfont
 
+from PIL import ImageTk
+from visuals import glyph
+
+# Match Windows scaling without allowing the rail to take over a compact screen.
+def screen_scale():
+    if os.name == 'nt':
+        try:
+            user = ctypes.windll.user32
+            return min(2, max(1, user.GetDpiForSystem()/96),
+                       max(1, user.GetSystemMetrics(0)/1024))
+        except (AttributeError, OSError):
+            pass
+    return 1
+
+
+SCALE = screen_scale()
+
+
+def px(value):
+    return round(value*SCALE)
+
+
+def face(size, bold=False):
+    return BODY_FONT, -px(size), 'bold' if bold else 'normal'
+
+
 BG = '#0e0d18'
-RAIL = '#171422'
-PANEL = '#1c1b2d'
-FIELD = '#2a2841'
-BORDER = '#383450'
+RAIL = '#151321'
+PANEL = '#1c1a2c'
+FIELD = '#2c2942'
+BORDER = '#34314a'
 TEXT = '#f6f3ff'
 MUTED = '#bcb5d0'
-ACCENT = '#89e6dd'
+ACCENT = '#79e2d3'
 AMBER = '#ffd092'
 RED = '#ff839e'
-HERO = '#271d3d'
+HERO = '#251e3b'
 VIOLET = '#c4a3ff'
 LAVENDER = '#e4d2ff'
 BLUE = '#9bb9ff'
@@ -38,9 +64,9 @@ def packaged_font(filename, family, fallback):
     return fallback
 
 
-TITLE_FONT = packaged_font('Anton-Regular.ttf', 'Anton', 'Impact')
-BODY_FONT = packaged_font('ChakraPetch-Regular.ttf', 'Chakra Petch', 'Bahnschrift')
-packaged_font('ChakraPetch-SemiBold.ttf', 'Chakra Petch', BODY_FONT)
+BODY_FONT = packaged_font('Inter-Regular.ttf', 'Inter', 'Segoe UI')
+packaged_font('Inter-Bold.ttf', 'Inter', BODY_FONT)
+TITLE_FONT = packaged_font('Inter-SemiBold.ttf', 'Inter SemiBold', 'Segoe UI Semibold')
 
 
 def motion_enabled():
@@ -60,22 +86,6 @@ def blend(start, end, fraction):
     return '#{:02x}{:02x}{:02x}'.format(*channels)
 
 
-ICONS = {
-    'overview': ((2, 9, 10, 2, 18, 9), (4, 8, 4, 17, 16, 17, 16, 8), (8, 17, 8, 12, 12, 12, 12, 17)),
-    'training': ((2, 10, 6, 10, 9, 3, 12, 16, 15, 10, 18, 10),),
-    'maps': ((2, 5, 7, 3, 13, 5, 18, 3, 18, 15, 13, 17, 7, 15, 2, 17, 2, 5), (7, 3, 7, 15), (13, 5, 13, 17)),
-    'alerts': ((3, 16, 3, 4, 17, 4), (6, 13, 9, 10, 12, 12, 17, 7), (3, 16, 17, 16)),
-    'profile': ((6, 6, 8, 3, 12, 3, 14, 6, 12, 9, 8, 9, 6, 6), (3, 17, 4, 14, 7, 12, 13, 12, 16, 14, 17, 17)),
-}
-
-
-def draw_icon(canvas, icon, x, y, color):
-    for path in ICONS[icon]:
-        points = [offset + value for pair in zip(path[::2], path[1::2])
-                  for offset, value in zip((x-10, y-10), pair)]
-        canvas.create_line(*points, fill=color, width=1.6, capstyle='round', joinstyle='round')
-
-
 def rounded(canvas, x1, y1, x2, y2, radius=14, **kwargs):
     radius = max(0, min(radius, (x2-x1)/2, (y2-y1)/2))
     points = [x1+radius, y1, x2-radius, y1, x2, y1, x2, y1+radius,
@@ -88,7 +98,7 @@ class Surface(tk.Frame):
     def __init__(self, parent, color=PANEL, radius=18, padding=20, border=BORDER, **kwargs):
         super().__init__(parent, bg=parent.cget('bg'), **kwargs)
         self.color, self.radius, self.padding, self.border = color, radius, padding, border
-        self.canvas = tk.Canvas(self, bg=self.cget('bg'), height=1, highlightthickness=0, bd=0)
+        self.canvas = tk.Canvas(self, bg=self.cget('bg'), width=1, height=1, highlightthickness=0, bd=0)
         self.canvas.pack(fill='both', expand=True)
         self.body = tk.Frame(self.canvas, bg=color)
         self.window = self.canvas.create_window(padding, padding, window=self.body, anchor='nw')
@@ -112,14 +122,15 @@ class Surface(tk.Frame):
 
 class Button(tk.Canvas):
     def __init__(self, parent, text='', command=None, textvariable=None,
-                 kind='secondary', width=None, height=44, nav_icon=None, **kwargs):
-        self.font = tkfont.Font(family=BODY_FONT, size=11, weight='bold')
+                 kind='secondary', width=None, height=39, nav_icon=None, **kwargs):
+        self.font = tkfont.Font(root=parent, family=TITLE_FONT, size=-px(14))
+        self.icon_cache = {}
         self.text, self.variable, self.command, self.kind = text, textvariable, command, kind
         self.state, self.hover, self.focused = 'normal', False, False
         self.hover_level, self.hover_timer = 0, None
         self.fixed_width, self.nav_icon = width, nav_icon
         self._trace = None
-        super().__init__(parent, width=width or 160, height=height, bg=parent.cget('bg'),
+        super().__init__(parent, width=px(width or 160), height=px(height), bg=parent.cget('bg'),
                          bd=0, highlightthickness=0, takefocus=True, cursor='hand2', **kwargs)
         if self.variable is not None:
             self._trace = self.variable.trace_add('write', self._changed)
@@ -146,7 +157,7 @@ class Button(tk.Canvas):
     def _changed(self, *args):
         text = self.variable.get() if self.variable is not None else self.text
         if self.fixed_width is None:
-            super().configure(width=self.font.measure(text)+36)
+            super().configure(width=self.font.measure(text)+px(32))
         self._draw()
 
     def _hover(self, value):
@@ -177,23 +188,26 @@ class Button(tk.Canvas):
             fill, highlight, foreground = '#412638', '#602f47', RED
         elif self.kind == 'selected':
             fill, highlight, foreground = ACTIVE, '#483563', LAVENDER
+        elif self.kind == 'quiet':
+            fill, highlight, foreground = self['bg'], FIELD, LAVENDER
         elif self.nav_icon:
             fill, highlight, foreground = RAIL, FIELD, MUTED
         else:
             fill, highlight, foreground = FIELD, '#44375c', TEXT
         fill = blend(fill, highlight, self.hover_level/6)
         if disabled:
-            fill, foreground = '#231f32', '#a59ab9'
+            fill, foreground = (self['bg'] if self.kind == 'quiet' else '#231f32'), '#a59ab9'
         width = self.winfo_width() if self.winfo_width() > 1 else int(self.cget('width'))
         height = self.winfo_height() if self.winfo_height() > 1 else int(self.cget('height'))
-        rounded(self, 1, 1, width-1, height-1, 10, fill=fill,
+        rounded(self, 1, 1, width-1, height-1, px(15), fill=fill,
                 outline=VIOLET if self.focused and not disabled else fill, width=2)
         text = self.variable.get() if self.variable is not None else self.text
         if self.nav_icon:
-            if self.kind == 'selected':
-                rounded(self, 4, 10, 7, height-10, 2, fill=VIOLET, outline='')
-            draw_icon(self, self.nav_icon, 23, height/2, foreground)
-            self.create_text(43, height/2, text=text, fill=foreground, font=self.font, anchor='w')
+            if foreground not in self.icon_cache:
+                self.icon_cache[foreground] = ImageTk.PhotoImage(
+                    glyph(self.nav_icon, px(19), foreground), master=self)
+            self.create_image(px(22), height/2, image=self.icon_cache[foreground])
+            self.create_text(px(42), height/2, text=text, fill=foreground, font=self.font, anchor='w')
         else:
             self.create_text(width/2, height/2, text=text, fill=foreground, font=self.font)
 
@@ -232,7 +246,7 @@ class Check(tk.Canvas):
         super().__init__(parent, bg=parent.cget('bg'), bd=0, highlightthickness=0,
                          height=38, takefocus=True, cursor='hand2')
         self.text, self.variable, self.command = text, variable, command
-        self.font = tkfont.Font(family=BODY_FONT, size=10)
+        self.font = tkfont.Font(root=parent, family=BODY_FONT, size=-px(13))
         self.focused = False
         self._trace = variable.trace_add('write', self._draw)
         self.bind('<Configure>', self._draw)
@@ -254,14 +268,14 @@ class Check(tk.Canvas):
     def _draw(self, *args):
         self.delete('all')
         selected = self.variable.get()
-        rounded(self, 2, 7, 24, 29, 6, fill=ACCENT if selected else FIELD,
+        rounded(self, 2, px(6), px(20), px(24), px(6), fill=ACCENT if selected else FIELD,
                 outline=ACCENT if selected or self.focused else '#7a91ac', width=2)
         if selected:
-            self.create_line(7, 18, 12, 23, 20, 13, fill=BG, width=2.5, capstyle='round', joinstyle='round')
-        item = self.create_text(36, 8, anchor='nw', text=self.text, fill=MUTED, font=self.font,
-                                width=max(100, self.winfo_width()-44))
+            self.create_line(px(6), px(15), px(10), px(19), px(16), px(11), fill=BG, width=2.5, capstyle='round', joinstyle='round')
+        item = self.create_text(px(29), px(6), anchor='nw', text=self.text, fill=MUTED, font=self.font,
+                                width=max(115, self.winfo_width()-px(32)))
         bounds = self.bbox(item)
-        height = max(38, bounds[3]+8) if bounds else 38
+        height = max(px(30), bounds[3]+px(5)) if bounds else px(30)
         if int(self.cget('height')) != height:
             self.configure(height=height)
 
@@ -302,12 +316,12 @@ def field(parent, variable, kind='entry', **kwargs):
     """Rounded outline around a borderless native text, number or choice field."""
     shell = Surface(parent, color=FIELD, radius=11, padding=7, border=BORDER)
     if kind == 'combo':
-        widget = ttk.Combobox(shell.body, textvariable=variable, font=(BODY_FONT, 11), **kwargs)
+        widget = ttk.Combobox(shell.body, textvariable=variable, font=face(14), **kwargs)
     elif kind == 'number':
-        widget = ttk.Spinbox(shell.body, textvariable=variable, font=(BODY_FONT, 11), **kwargs)
+        widget = ttk.Spinbox(shell.body, textvariable=variable, font=face(14), **kwargs)
     else:
         widget = tk.Entry(shell.body, textvariable=variable, bg=FIELD, fg=TEXT, insertbackground=ACCENT,
-                          relief='flat', bd=0, highlightthickness=0, font=(BODY_FONT, 12), **kwargs)
+                          relief='flat', bd=0, highlightthickness=0, font=face(15), **kwargs)
     widget.pack(fill='x', expand=True)
     shell.canvas.configure(width=widget.winfo_reqwidth()+14, height=widget.winfo_reqheight()+14)
     widget.bind('<FocusIn>', lambda event: _field_focus(shell, True), add='+')
@@ -336,9 +350,16 @@ def configure(root):
                   lightcolor=[('focus', FIELD), ('!focus', FIELD)], darkcolor=[('focus', FIELD), ('!focus', FIELD)])
     style.configure('Enroll.Horizontal.TProgressbar', background=VIOLET, troughcolor=FIELD,
                     borderwidth=0, thickness=8)
-    style.configure('Page.Vertical.TScrollbar', background=FIELD, troughcolor=BG,
-                    arrowcolor=MUTED, borderwidth=0, arrowsize=12)
-    root.option_add('*TCombobox*Listbox.font', (BODY_FONT, 11))
+    style.layout('Page.Vertical.TScrollbar', [
+        ('Vertical.Scrollbar.trough', {'sticky': 'ns', 'children': [
+            ('Vertical.Scrollbar.thumb', {'expand': True, 'sticky': 'nswe'})
+        ]})
+    ])
+    style.configure('Page.Vertical.TScrollbar', background='#4d4665', troughcolor=BG,
+                    darkcolor=FIELD, lightcolor=FIELD, bordercolor=BG, gripcount=0,
+                    borderwidth=0, arrowsize=px(8), width=px(8))
+    style.map('Page.Vertical.TScrollbar', background=[('disabled', BG), ('active', VIOLET)])
+    root.option_add('*TCombobox*Listbox.font', face(14))
     root.option_add('*TCombobox*Listbox.background', FIELD)
     root.option_add('*TCombobox*Listbox.foreground', TEXT)
     root.option_add('*TCombobox*Listbox.selectBackground', ACTIVE)

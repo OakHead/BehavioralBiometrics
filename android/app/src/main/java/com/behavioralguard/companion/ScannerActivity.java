@@ -16,6 +16,7 @@ public class ScannerActivity extends GuardActivity implements SurfaceHolder.Call
     Camera camera;
     SurfaceView preview;
     TextView instruction;
+    private ScanGuide guide;
     final AtomicBoolean busy=new AtomicBoolean();
     volatile boolean done;
     long lastFrame;
@@ -24,14 +25,16 @@ public class ScannerActivity extends GuardActivity implements SurfaceHolder.Call
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         preview = new SurfaceView(this);
-        root.addView(preview, new FrameLayout.LayoutParams(-1, -1));
-        root.addView(new ScanGuide(), new FrameLayout.LayoutParams(-1, -1));
+        root.addView(preview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitPreview());
+        guide = new ScanGuide();
+        root.addView(guide, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(18), dp(12), dp(18), dp(12));
         header.setBackground(gradient(HERO, PANEL, 16));
-        title(header, "Scan pairing code", 24);
-        instruction = text(header, "Point the camera at the QR code on your PC.", 15, MUTED, false);
+        title(header, "Scan the QR code", 21);
+        instruction = text(header, "Fit the code on your PC inside the frame.", 15, MUTED, false);
         FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         root.addView(header, top);
         LinearLayout footer = new LinearLayout(this);
@@ -47,6 +50,8 @@ public class ScannerActivity extends GuardActivity implements SurfaceHolder.Call
             return insets;
         });
         setContentView(root); preview.getHolder().addCallback(this);
+        reveal(header, 0);
+        reveal(footer, 60);
     }
 
     private final class ScanGuide extends View {
@@ -60,19 +65,61 @@ public class ScannerActivity extends GuardActivity implements SurfaceHolder.Call
         @Override protected void onDraw(Canvas canvas) {
             float side = Math.min(getWidth(), getHeight())*.68f;
             float left = (getWidth()-side)/2, top = (getHeight()-side)/2;
-            paint.setColor(VIOLET);
+            paint.setColor(0xb00e0d18);
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawRect(0, 0, getWidth(), top, paint);
+            canvas.drawRect(0, top+side, getWidth(), getHeight(), paint);
+            canvas.drawRect(0, top, left, top+side, paint);
+            canvas.drawRect(left+side, top, getWidth(), top+side, paint);
+            paint.setColor(TEAL);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            canvas.drawRoundRect(left, top, left+side, top+side, dp(14), dp(14), paint);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(dp(3));
+            float arm = side*.12f;
+            for (int i=0; i<4; i++) {
+                canvas.drawLine(left, top, left+arm, top, paint);
+                canvas.drawLine(left, top, left, top+arm, paint);
+                canvas.rotate(90, getWidth()/2f, getHeight()/2f);
+            }
+            if (motionAllowed() && isShown() && getWindowVisibility() == View.VISIBLE && !done) {
+                double cycle = android.os.SystemClock.uptimeMillis()*Math.PI/1800;
+                float y = top + side*(.5f+.43f*(float)Math.sin(cycle));
+                paint.setStrokeWidth(dp(2));
+                paint.setColor(0xb8c4a3ff);
+                canvas.drawLine(left+dp(6), y, left+side-dp(6), y, paint);
+                postInvalidateDelayed(32);
+            }
         }
     }
+    private int frameWidth, frameHeight;
+
+    private void fitPreview() {
+        if (frameWidth <= 0 || frameHeight <= 0 || preview.getParent() == null) return;
+        View root = (View) preview.getParent();
+        if (root.getWidth() == 0 || root.getHeight() == 0) return;
+        // The camera buffer rotates by 90 degrees in this portrait activity.
+        float scale = Math.min(root.getWidth()/(float)frameHeight, root.getHeight()/(float)frameWidth);
+        int width = Math.round(scale*frameHeight), height = Math.round(scale*frameWidth);
+        if (preview.getLayoutParams().width != width || preview.getLayoutParams().height != height) {
+            preview.setLayoutParams(new FrameLayout.LayoutParams(width, height, Gravity.CENTER));
+        }
+    }
+
     @Override public void surfaceCreated(SurfaceHolder holder) {
         if(camera!=null) return;
         try {
             camera=Camera.open(); Camera.Parameters p=camera.getParameters();
             for(Camera.Size size:p.getSupportedPreviewSizes()) if(size.width==640 && size.height==480) {p.setPreviewSize(640,480);break;}
             if(p.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE)) p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
-            camera.setParameters(p); camera.setDisplayOrientation(90); camera.setPreviewDisplay(holder); camera.setPreviewCallback(this); camera.startPreview();
+            camera.setParameters(p);
+            Camera.Size chosen = camera.getParameters().getPreviewSize();
+            frameWidth = chosen.width;
+            frameHeight = chosen.height;
+            fitPreview();
+            camera.setDisplayOrientation(90);
+            camera.setPreviewDisplay(holder);
+            camera.setPreviewCallback(this);
+            camera.startPreview();
         } catch(Exception error) {instruction.setText("Could not open the camera. You can paste the pairing link instead."); release();}
     }
     @Override public void onPreviewFrame(byte[] data,Camera source) {
@@ -90,6 +137,6 @@ public class ScannerActivity extends GuardActivity implements SurfaceHolder.Call
     void release() {if(camera!=null) {camera.setPreviewCallback(null); camera.stopPreview(); camera.release(); camera=null;}}
     @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height) {}
     @Override public void surfaceDestroyed(SurfaceHolder holder) {release();}
-    @Override protected void onResume() {super.onResume();done=false;if(preview!=null && preview.getHolder().getSurface().isValid()) surfaceCreated(preview.getHolder());}
+    @Override protected void onResume() {super.onResume();done=false; if (guide != null) guide.invalidate();if(preview!=null && preview.getHolder().getSurface().isValid()) surfaceCreated(preview.getHolder());}
     @Override protected void onPause() {done=true;release();super.onPause();}
 }

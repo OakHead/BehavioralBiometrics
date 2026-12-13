@@ -149,7 +149,9 @@ class App:
 
     def write_log(self, text):
         self.log.configure(state='normal')
-        self.log.insert('1.0', time.strftime('%H:%M:%S')+'  '+text+'\n')
+        self.log_empty.place_forget()
+        self.log.insert('1.0', text+'\n', 'alert' if text.startswith('Alert:') else 'entry')
+        self.log.insert('1.0', time.strftime('%H:%M:%S')+'   ', 'time')
         self.log.delete('151.0', 'end')
         self.log.configure(state='disabled')
 
@@ -217,8 +219,8 @@ class App:
                 self.begin_fit(resume=False)
             else:
                 profile['training']['complete'] = False
-                self.status.set('Open Training to record your usual behavior.')
-            self.write_log('Profile opened. Saved behavior and mouse maps restored.')
+                self.status.set('Open Training to teach the app how you type and use your mouse.')
+            self.write_log('Profile opened. Your saved settings are ready.')
         except (OSError, ValueError, KeyError, TypeError) as exc:
             self.status.set('This profile could not be opened.')
             messagebox.showerror('Profile', f'Could not open this profile.\n{exc}', parent=self.root)
@@ -275,7 +277,7 @@ class App:
         if self.active or self.future is not None:
             return
         if not self.consent.get():
-            messagebox.showinfo('Allow tracking', 'Select the tracking checkbox before starting.', parent=self.root)
+            messagebox.showinfo('Allow tracking', 'Tick the box to allow typing and mouse tracking first.', parent=self.root)
             return
         if self.profile is None:
             if not self.new_profile():
@@ -419,7 +421,7 @@ class App:
         self.fit_token += 1
         self.future_token = (self.fit_token, self.profile_id)
         self.mode = 'building'
-        self.status.set('Preparing your saved behavior. Please wait.')
+        self.status.set('Getting your profile ready…')
         self.future = self.executor.submit(PersonalAI, copy.deepcopy(self.profile))
         self.update_progress()
         self.check_fit()
@@ -443,7 +445,7 @@ class App:
         self.last_tick = self.last_check = self.clock()
         self.update_progress()
         self.update_status()
-        self.write_log('Training saved. Your profile is ready for protection.')
+        self.write_log('Your profile is ready for protection.')
         if self.active:
             self.show_page('overview')
 
@@ -463,7 +465,7 @@ class App:
         self.gate.reset()
         self.spatial_watch.reset()
         delay = alert_delay(self.sensitivity.get())
-        self.area_info.set(f'{self.sensitivity.get()}: {delay:g}s in empty areas; up to {delay*5:g}s without moving in red areas.')
+        self.area_info.set(f'{self.sensitivity.get()}: {delay:g}s in empty areas; up to {delay*5:g}s without moving in orange areas.')
         self.draw(THRESHOLDS[self.sensitivity.get()])
         self.draw_heatmap()
         self.update_progress()
@@ -572,6 +574,8 @@ class App:
         description = '\n'.join(reason['text'] for reason in reasons)
         self.profile['last_alert'] = {'time': time.strftime('%Y-%m-%d %H:%M:%S'), 'kind': event_kind, 'reasons': reasons}
         self.last_alert_text.set('Last alert: '+ '; '.join(reason['text'] for reason in reasons))
+        from dashboard import refresh_alert
+        refresh_alert(self)
         self.write_log('Alert: '+ '; '.join(reason['text'] for reason in reasons))
         self.save()
         if self.phone.paired:
@@ -719,7 +723,7 @@ class App:
     def update_status(self):
         left = self.gate.grace_left(self.clock())
         if self.active and left:
-            self.status.set(f'Saving approved behavior. {clock_text(left)} remaining.')
+            self.status.set(f'Learning from the activity you approved. {clock_text(left)} left.')
             self.risk_text.set('Updating profile')
         elif self.active and self.mode == 'train':
             total = self.profile['training']
@@ -740,6 +744,8 @@ class App:
         dwell = summary['held_ms'] if summary['held_ms'] is not None else summary['dwell_ms']
         self.dwell_text.set(f'{dwell:.0f} ms' if dwell is not None else '—')
         self.edge_text.set(f'{summary["edge_fraction"]:.1%}' if summary['edge_fraction'] is not None else '—')
+        from dashboard import refresh_readings
+        refresh_readings(self, summary)
         self.edge_detail.set('Now: '+(', '.join(summary['edges']) if summary['edges'] else 'away from edges'))
 
     def draw(self, threshold):
@@ -752,7 +758,7 @@ class App:
 
     def reset_heatmap(self):
         if not self.profile or not messagebox.askyesno('Clear current activity?',
-                'Clear the current activity map? Your saved pattern will be kept.', parent=self.root):
+                'Clear the current map for these screens? Your saved pattern will stay the same.', parent=self.root):
             return
         self.collector.current_heatmap.clear()
         self.save()
@@ -777,6 +783,7 @@ class App:
                 self.history = []
                 self.typing_history = []
                 self.last_alert_text.set('No alerts for this profile.')
+                self.draw(THRESHOLDS[self.sensitivity.get()])
                 self.status.set('Profile deleted. Create a new profile to begin.')
                 self.risk_text.set('Paused')
                 self.update_progress()
@@ -787,12 +794,14 @@ class App:
         if self.phone.connected:
             text = 'Phone connected: '+self.phone.config.get('device_name', 'Phone')
         elif self.phone.paired:
-            text = 'Phone paired. Open the phone app and tap Listen.'
+            text = 'Phone paired. Open the app on your phone and tap Listen for alerts.'
         elif self.phone.enabled:
             text = 'Waiting for your phone to pair.'
         else:
             text = 'Phone alerts are off.'
         self.phone_status.set(text)
+        from dashboard import refresh_phone
+        refresh_phone(self)
         self.phone_stop_button.configure(state='normal' if self.phone.enabled else 'disabled')
         self.phone_test_button.configure(state='normal' if self.phone.paired else 'disabled')
 
