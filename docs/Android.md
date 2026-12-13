@@ -1,4 +1,4 @@
-# Behavioral Guard 3.5 on Android
+# Behavioral Guard 4.0 on Android
 
 The Windows app and Android companion communicate over your local network. Keep Behavioral Guard open on the PC and listening on the phone. Install this APK over the previous version to keep your pairing and settings. After an update, open the app and tap **Listen for alerts** if phone alerts are paused.
 
@@ -27,7 +27,7 @@ Tap **Add home screen widget** in the Android app and confirm placement. If your
 | Request waiting | Tap **Review** to open the request in the app. The widget cannot approve or deny it. |
 | Notifications off | Open notification settings from the widget and allow alerts for Behavioral Guard. |
 
-The animated link shows a live phone connection when animations are enabled. It stays still while paused or offline. Check the Windows dashboard to see whether protection is running.
+The fingerprint shield appears in the app, launcher and widget. In the app, the device illustration moves briefly when the connection changes. On the widget, the animated link shows a live phone connection when animations are enabled. It stays still while paused or offline. Check the Windows dashboard to see whether protection is running.
 
 ## Approval requests
 

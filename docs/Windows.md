@@ -1,10 +1,14 @@
-# Behavioral Guard 3.5 on Windows
+# Behavioral Guard 4.0 on Windows
 
 Behavioral Guard learns how you type and move your mouse on Windows. If your activity changes, it asks whether it’s you. The Android app lets you answer from your phone.
 
 ## Run on another PC
 
 Open **Behavioral Guard.exe** on a 64-bit Windows 10 or 11 PC. The single-file test build starts offline and includes its own runtime, fonts and shield. Moving the EXE on the same Windows account keeps your data in place. For a source checkout, follow the [setup and build instructions](../README.md#run-from-source).
+
+### Moving from 3.5
+
+The 3.5 and 4.0 Windows executables use the same profile folder for a Windows account. Close 3.5 before opening 4.0. To try the new interface without changing existing training, use **Practice alert** while paused or create a separate test profile.
 
 ### Moving from 2.1 or 3.0
 
@@ -17,7 +21,7 @@ Install the new Android APK over the previous version to keep its pairing. After
 ## How to use it
 
 1. Open **Behavioral Guard.exe**.
-2. Select your profile, or choose **+ New profile**. Choose a name and a password with at least 10 characters.
+2. Select your profile in the header. To create one, move to the left edge or open the shield menu and choose **New profile**. Choose a name and a password with at least 10 characters.
 3. Open **Training**. Choose a **Duration** in minutes or seconds, from 10 seconds to 60 minutes.
 4. Select the tracking checkbox, choose **Start training**, and enter your password.
 5. Type and move your mouse normally, here or in your other apps. The hint and sample counts show what you still need. **Map needed** means you need to move the mouse to record a screen area. **Pause** saves your progress.
@@ -31,17 +35,33 @@ While tracking is paused, open **Dashboard → Alerts & activity → Latest aler
 
 ## Reading the dashboard
 
-The top card shows what’s running and what to do next. The header shows the phone connection. **Pause** is available on every page. Selecting **Mouse maps**, **Alerts & activity** or **Alert settings** in the sidebar takes you straight to that part of the dashboard.
+The top card shows what’s running and what to do next. The header shows your profile and phone connection. **Pause** is available on every page. Move to the left edge, select the shield or press **F10** to open the menu. Choose **Mouse maps**, **Alerts & activity** or **Alert settings** to jump down the dashboard. Move away or press **Esc** to close the menu.
+
+Select **Glass** at the bottom of the menu to cycle between **Soft**, **Clear** and **Off** for this session. Clear lets more of the desktop show through. Off keeps the window opaque. The violet and mint backdrop stays visible in all three modes. The app draws that backdrop locally without capturing your desktop. Password and approval windows stay opaque.
+
+The infinity loop, banner stars, card titles and charts move briefly when they appear. Hover over a card or title to replay its gesture. Turn off animation effects in Windows and reopen the app for instant transitions.
+
+**Live** readings come from the current training or protection session. Compact trend lines use the last 24 display updates. Pausing clears those live traces. **Saved** readings summarize the selected profile and show up to 24 saved samples. A dash means there is no reading. A measured zero stays visible.
 
 | Card | What it means |
 | --- | --- |
-| Typing speed and key hold time | Physical presses per second and how long you hold a key. A dash means there’s no reading yet. |
-| Mouse speed and time at edges | Average speed while moving and the share of sampled time near a screen edge. |
+| Typing speed and key hold time | Physical key presses per second and how many seconds a key stays down. |
+| Mouse speed and time at edges | Screen widths per second while moving and the share of sampled time near a screen edge. |
 | Typing changes | Blue shows changes in speed. Mint shows changes in rhythm. Each point represents a check with typing data. The score measures how different the activity looks, not the probability that it’s you. |
 | Mouse maps | Compare your approved pattern with activity recorded while protection was on. Warmer areas mean more time there. Each map uses its own peak. |
 | Latest alert and recent activity | The last alert for this profile includes the comparison saved at that time. The activity list covers this app session. |
 | Alert delay and mouse checks | Pick how long to wait and whether mouse checks pause while you type. |
 | Training and saved measurements | Check readiness, typical measurements from saved samples, and the limits for individual key holds and mouse bursts. |
+
+### Reading the saved charts
+
+At the bottom of the dashboard, each bar in **Saved typing** or **Saved mouse activity** represents one saved speed sample. The newest sample is on the right. The chart shows up to 30 samples, and the dashed line marks the median across the full set.
+
+Point to a bar or focus the chart with Tab and use the arrow keys. You'll see the speed of that sample and how much faster or slower it was than usual. If you usually type 4 keys per second, a sample of 3 keys per second reads **25% slower than usual**. For older profiles, the app can estimate typing speed from recorded gaps between key presses.
+
+For mouse speed, one screen is the width of your current main display. At 0.5 screens per second, moving across that screen would take about two seconds. The estimate changes with display resolution. Choose **Exact units** to see the original pixels per second and milliseconds. Choose **Simple units** to switch back. Changing units leaves the recorded samples and alert limits intact.
+
+### Other controls
 
 **Training** has the duration, progress, consent and optional practice box. Use **Profile & phone** for profiles, phone pairing, a safe test alert and privacy details. The app uses Inter on Windows and Android. Violet indicates actions, mint marks active checks and red marks errors and destructive actions. Animations respect Windows and Android motion settings.
 

@@ -288,7 +288,7 @@ public class MainActivity extends GuardActivity {
         pairButton.setVisibility(paired ? View.VISIBLE : View.GONE);
         if (settingsTitle.getVisibility() != (paired ? View.VISIBLE : View.GONE)) {
             settingsTitle.setVisibility(paired ? View.VISIBLE : View.GONE);
-            controls.setBackground(paired ? gradient(0xff201e33, PANEL, 20) : null);
+            controls.setBackground(paired ? glassPanel(false) : null);
             int pad = paired ? dp(18) : 0;
             controls.setPadding(pad, pad, pad, pad);
         }

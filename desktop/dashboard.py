@@ -1,19 +1,24 @@
 """One Windows dashboard for the measurements, maps, decisions and controls."""
+from collections import deque
 import math
 from statistics import median
 import time
 import tkinter as tk
 from tkinter import ttk
 
+import glass
 from branding import VERSION, load_logo, set_icon
 from detection import alert_delay, dwell_limits, learned_mouse_limit, typing_speed_band
-from metrics import EDGE_MARGIN, TYPING_PAUSE_SECONDS
+from insights import Metric, SpeedChart, crossing, format_metric, pace, saved_series, screen_width, seconds
+from metrics import TYPING_PAUSE_SECONDS
 from plots import draw_signal, paint_map, paint_scale
-from ui_theme import (BG, RAIL, PANEL, FIELD, BORDER, TEXT, MUTED, ACCENT, AMBER,
-                      HERO, VIOLET, LAVENDER, BLUE, TITLE_FONT, MOTION, blend,
+from ui_theme import (BG, PANEL, FIELD, BORDER, TEXT, MUTED, ACCENT, AMBER, RED,
+                      HERO, VIOLET, LAVENDER, BLUE, TITLE_FONT, MOTION, SCALE, blend,
                       Surface, Button, Check, Progress, field, configure, px, face)
 from visuals import icon
 from ribbon import Ribbon
+from navigation import Rail
+from motion import Tween
 
 
 PAGES = {
@@ -22,18 +27,20 @@ PAGES = {
     'profile': 'Profile & phone',
 }
 JUMPS = {'maps': 'Mouse maps', 'alerts': 'Alerts & activity', 'settings': 'Alert settings'}
-GAP = px(14)
-PAD = px(17)
+GAP = px(10)
+PAD = px(20)
 
 
 def row(parent, **kw):
-    bar = tk.Frame(parent, bg=parent['bg'])
+    bar = glass.Canvas(parent) if glass.nearest(parent) else tk.Frame(parent, bg=parent['bg'])
     bar.pack(fill='x', **kw)
     return bar
 
 
 def label(parent, text='', size=14, color=TEXT, bold=False, **kwargs):
     font = (TITLE_FONT, -px(size)) if bold else face(size)
+    if glass.nearest(parent):
+        return glass.Text(parent, text, font, color, **kwargs)
     if isinstance(text, tk.Variable):
         kwargs['textvariable'] = text
         text = ''
@@ -47,7 +54,9 @@ def paragraph(parent, text, color=MUTED, size=14, pady=(5, 0), bold=False):
 
     def wrap(event):
         width = max(px(80), event.width-2)
-        if int(item.cget('wraplength')) != width:
+        if isinstance(item, glass.Text):
+            item.wrap_to(width)
+        elif int(item.cget('wraplength')) != width:
             item.configure(wraplength=width)
 
     parent.bind('<Configure>', wrap, add='+')
@@ -62,8 +71,8 @@ def title(parent, text, icon_name=None, color=VIOLET):
     return line
 
 
-def surface(parent, color=PANEL, padding=PAD, border=BORDER):
-    return Surface(parent, color=color, radius=px(25), padding=padding, border=border)
+def surface(parent, color=PANEL, padding=PAD, border=BORDER, tint=None):
+    return Surface(parent, color=color, radius=px(17), padding=padding, border=border, tint=tint)
 
 
 def card(parent, **style):
@@ -91,7 +100,7 @@ def split(parent, weights=(1, 1), stack_at=790):
                        padx=(GAP if i and wide else 0, 0), pady=(GAP if i and not wide else 0, 0))
 
     layout()
-    grid.bind('<Configure>', layout)
+    grid.bind('<Configure>', layout, add='+')
     return grid, *(p.body for p in panels)
 
 
@@ -117,13 +126,13 @@ def go_to(app, section=None):
 
     def frame():
         app.transition = None
-        t = min(1, (time.monotonic()-started)/.23) if MOTION and scroll.winfo_viewable() else 1
+        t = min(1, (time.monotonic()-started)/.30) if app.root.guard_motion and scroll.winfo_viewable() else 1
         ease = 1-(1-t)**3
         if section:
             scroll.yview_moveto((start+(target-start)*ease)/height)
         else:
             scroll.yview_moveto(0)
-            scroll.coords(app.content_window, 0, px(13*(1-ease)))
+            scroll.coords(app.content_window, 0, px(18*(1-ease)))
         if t < 1:
             app.transition = scroll.after(16, frame)
 
@@ -141,12 +150,14 @@ def show_page(app, name):
         if key != page:
             panel.pack_forget()
     if not app.pages[page].winfo_manager():
-        app.pages[page].pack(fill='both', expand=True)
+        app.pages[page].pack(fill='both', expand=True, padx=px(20), pady=px(2))
     app.current_page = page
     app.page_title.set(PAGES[page])
     for key, button in app.nav_buttons.items():
         button.configure(kind='selected' if key == page else 'secondary')
     go_to(app, section)
+    app.animate_title()
+    app.refresh_motion()
     if page == 'overview':
         app.draw_heatmap()
         app.draw(app.thresholds[app.sensitivity.get()])
@@ -223,9 +234,9 @@ def refresh(app):
              'Mouse checks running.' if app.active and ready else 'Mouse checks start with protection.')
     set_text(app.threshold_note, f'An alert appears after {delay:g} seconds above the dashed line.')
     update_banner(app)
+    refresh_saved(app)
     refresh_readings(app)
     refresh_alert(app)
-    refresh_saved(app)
 
 
 def refresh_readings(app, summary=None):
@@ -233,24 +244,46 @@ def refresh_readings(app, summary=None):
     trained = app.ai is not None and app.mode == 'monitor'
     band = typing_speed_band(app.profile or {}) if trained else None
     values = (app.typing_speed_text, app.dwell_text, app.speed_text, app.edge_text)
-    hints = ['Key presses per second', 'Time a key stays down', 'Average while moving', f'Within {EDGE_MARGIN} px of an edge']
+    width = screen_width(app.collector.layout)
+    hints = ['Key presses per second', 'Time a key stays down', 'Distance in screen widths', 'Near a screen edge']
+    sample = summary is not None
+    if not app.active or app.live_profile != (app.profile_id, width):
+        for history in app.traces:
+            history.clear()
+        app.live_profile = (app.profile_id, width)
     if band:
-        hints[0] = f'Usually {band[0]:.1f} keys/s'
+        hints[0] = f'Usually {band[0]:.1f} keys/sec'
     if app.active:
         if summary is None:
             summary = app.collector.summary()
+        current = (summary['typing_speed'] if summary['typing_active'] else None,
+                   summary['held_ms'] if summary['held_ms'] is not None else summary['dwell_ms'],
+                   summary['speed'], summary['edge_fraction'])
+        if sample:
+            for trace, value in zip(app.traces, current):
+                trace.append(value)
+        hints[2] = crossing(current[2], width)
         if summary['held_ms'] is not None:
             hints[1] = 'Holding a key now'
         elif summary['dwell_ms'] is not None:
             hints[1] = 'Recent average' if summary['released_keys'] else 'Last key released'
         if summary['edges']:
             hints[3] = 'Near ' + ' and '.join(summary['edges'])
+    else:
+        current = app.totals
+        if current[0] is not None:
+            hints[0] = 'Usual typing speed'
+        if current[2] is not None:
+            hints[2] = crossing(current[2], width)
     for index, variable in enumerate(values):
         text = variable.get() if app.active else '—'
         if index == 0 and app.active and (summary['typing_speed'] is None or not summary['typing_active']):
             text = '—'
         set_text(app.readings[index], text)
         set_text(app.hints[index], hints[index])
+        set_text(app.sources[index], 'Live' if app.active else 'Saved' if current[index] is not None else '')
+        app.metrics[index].display(format_metric(index, current[index], width),
+                                   app.traces[index] if app.active else app.series[index])
     info = app.spatial_watch.info
     if app.active and app.mode == 'monitor' and info and not app.mouse_was_paused:
         detail = app.area_info.get()
@@ -263,7 +296,7 @@ def refresh_readings(app, summary=None):
     set_text(app.map_note, detail)
 
 
-def reason_text(reason):
+def reason_text(reason, width=None):
     """Plain language for saved alerts, including records from older versions."""
     value, kind = reason.get('observed'), reason.get('kind')
     if isinstance(value, (int, float)) and math.isfinite(value):
@@ -276,6 +309,8 @@ def reason_text(reason):
         if kind == 'key_dwell':
             return f'A key stayed down for {value:,.0f} ms.'
         if kind == 'mouse_speed':
+            if width:
+                return f'The mouse reached {pace(value, width)} in a short burst.'
             return f'The mouse reached {value:,.0f} px/s in a short burst.'
         if kind == 'interval_ms':
             return f'The gap between key presses changed to {value:,.0f} ms.'
@@ -292,7 +327,8 @@ def refresh_alert(app):
         set_text(app.alert_reason, 'No alerts yet')
         set_text(app.alert_comparison, 'If something looks different, you’ll see what changed here.')
         return
-    set_text(app.alert_reason, ' '.join(reason_text(item) for item in reasons))
+    width = screen_width(app.collector.layout)
+    set_text(app.alert_reason, ' '.join(reason_text(item, width) for item in reasons))
     comparisons = []
     for reason in reasons:
         kind = reason.get('kind')
@@ -303,7 +339,10 @@ def refresh_alert(app):
             comparisons.append(f'Usual speed  {value:.1f} keys/s' if kind == 'typing_speed'
                                else f'Usual timing  {value:,.0f} ms')
         elif 'limit' in reason:
-            unit = {'mouse_speed': 'px/s', 'key_dwell': 'ms'}.get(kind, 's')
+            if kind == 'mouse_speed':
+                comparisons.append(f'Limit at the time  {pace(value, width)}')
+                continue
+            unit = 'ms' if kind == 'key_dwell' else 's'
             number = f'{value:.1f}' if unit == 's' else f'{value:,.0f}'
             comparisons.append(f'Limit at the time  {number} {unit}')
     set_text(app.alert_comparison, '   ·   '.join(comparisons))
@@ -319,6 +358,8 @@ def refresh_phone(app):
 def build(app):
     root = app.root
     configure(root)
+    root.guard_motion = MOTION
+    root.reveal_targets = []
     set_icon(root)
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
     width, height = min(px(1390), sw-px(48)), min(px(910), sh-px(80))
@@ -344,11 +385,22 @@ def build(app):
     app.show_page = lambda name: show_page(app, name)
     shell = tk.Frame(root, bg=BG)
     shell.pack(fill='both', expand=True)
-    navigation(app, shell)
+    app.logo = load_logo(root, px(43))
+    app.rail = Rail(shell, app, PAGES, JUMPS, VERSION, app.logo)
     workspace = tk.Frame(shell, bg=BG)
     workspace.pack(side='left', fill='both', expand=True)
-    header = row(workspace, padx=px(24), pady=(px(17), px(14)))
-    label(header, app.page_title, 26, TEXT, True).pack(side='left')
+    header = row(workspace, padx=px(23), pady=(px(12), px(12)))
+    app.rail.add_trigger(header, app.logo)
+    heading = label(header, app.page_title, 26, TEXT, True)
+    heading.pack(side='left')
+    title_motion = Tween(heading)
+
+    def animate_title(event=None):
+        title_motion.play(.32, lambda t: heading.pack_configure(padx=(px(5*math.sin(t*math.pi)), 0)))
+
+    app.animate_title = animate_title
+    heading.bind('<Enter>', animate_title)
+    heading.bind('<Map>', animate_title)
     pause = Button(header, 'Pause', command=app.pause, width=92, height=36)
     pause.pack(side='right', padx=(px(20), 0))
     app.pause_buttons.append(pause)
@@ -358,6 +410,11 @@ def build(app):
     phone_icon.pack(side='right', padx=(0, px(7)))
     for item in (app.phone_indicator, phone_icon):
         item.bind('<Button-1>', lambda _: app.show_page('profile'))
+    profiles = app.profile_controls = row(header, side='right', padx=(px(15), px(21)))
+    selector, app.profile_selector = field(profiles, app.profile_name, kind='combo', state='readonly', width=15)
+    selector.pack(side='right')
+    app.profile_selector.bind('<<ComboboxSelected>>', app.switch_profile)
+    icon(profiles, 'profile', px(16), VIOLET).pack(side='left', padx=(0, px(7)))
 
     viewport = tk.Frame(workspace, bg=BG)
     viewport.pack(fill='both', expand=True)
@@ -365,14 +422,14 @@ def build(app):
     scrollbar = ttk.Scrollbar(viewport, orient='vertical', command=scroll.yview, style='Page.Vertical.TScrollbar')
     scrollbar.pack(side='right', fill='y')
     scroll.pack(side='left', fill='both', expand=True)
-    scroll.configure(yscrollcommand=scrollbar.set)
-    app.content = tk.Frame(scroll, bg=BG)
+    app.content = glass.Page(scroll, BG, SCALE)
     app.content_window = scroll.create_window(0, 0, window=app.content, anchor='nw')
-    app.content.bind('<Configure>', lambda event: scroll.configure(scrollregion=(0, 0, event.width, event.height)))
+    app.content.bind('<Configure>', lambda event: scroll.configure(scrollregion=(0, 0, event.width, event.height)), add='+')
     scroll.bind('<Configure>', lambda event: scroll.itemconfigure(app.content_window, width=event.width))
+    scroll.bind('<Configure>', app.content._resize, add='+')
     scroll.bind('<Destroy>', lambda event: cancel_transition(app))
     for name in PAGES:
-        app.pages[name] = tk.Frame(app.content, bg=BG, padx=px(21), pady=px(2))
+        app.pages[name] = glass.Canvas(app.content)
 
     def scroll_page(event):
         if not isinstance(event.widget, (tk.Text, ttk.Combobox, ttk.Spinbox)) and scroll.yview() != (0.0, 1.0):
@@ -383,61 +440,93 @@ def build(app):
     overview(app)
     training_page(app)
     profile_page(app)
-    app.chart.bind('<Configure>', lambda event: app.draw(app.thresholds[app.sensitivity.get()]))
+    install_motion(app, scrollbar)
+    app.chart.bind('<Configure>', lambda event: app.draw(app.thresholds[app.sensitivity.get()]), add='+')
     for canvas in (app.current_canvas, app.recorded_canvas):
-        canvas.bind('<Configure>', lambda event: app.draw_heatmap())
-        canvas.bind('<Map>', lambda event: app.draw_heatmap())
-    app.sensitivity.trace_add('write', app.mode_changed)
-    app.duration_value.trace_add('write', lambda *args: app.update_progress())
-    app.duration_unit.trace_add('write', lambda *args: app.update_progress())
-    app.status.trace_add('write', lambda *args: update_banner(app))
-    app.risk_text.trace_add('write', lambda *args: update_banner(app))
+        canvas.bind('<Configure>', lambda event: app.draw_heatmap(), add='+')
+        canvas.bind('<Map>', lambda event: app.draw_heatmap(), add='+')
+    traces = []
+    for variable, callback in (
+            (app.sensitivity, app.mode_changed),
+            (app.duration_value, lambda *_: app.update_progress()),
+            (app.duration_unit, lambda *_: app.update_progress()),
+            (app.status, lambda *_: update_banner(app)),
+            (app.risk_text, lambda *_: update_banner(app))):
+        traces.append((variable, variable.trace_add('write', callback)))
+
+    def release(event):
+        for variable, token in traces:
+            variable.trace_remove('write', token)
+        root.reveal_targets.clear()
+
+    shell.bind('<Destroy>', release, add='+')
     app.show_page('overview')
 
 
-def navigation(app, shell):
-    rail = tk.Frame(shell, bg=RAIL, width=px(211))
-    rail.pack(side='left', fill='y')
-    rail.pack_propagate(False)
-    tk.Frame(shell, bg=BORDER, width=1).pack(side='left', fill='y')
-    brand = row(rail, padx=px(17), pady=(px(22), px(24)))
-    app.logo = load_logo(app.root, px(41))
-    if app.logo is not None:
-        tk.Label(brand, image=app.logo, bg=RAIL, bd=0).pack(side='left', padx=(0, px(9)))
-    label(brand, 'Behavioral\nGuard', 17, TEXT, True, justify='left').pack(side='left')
-    for group in (PAGES, JUMPS):
-        if group is JUMPS:
-            divider = tk.Frame(rail, bg=BORDER, height=1)
-            divider.pack(fill='x', padx=px(20), pady=px(15))
-            label(rail, 'ON THIS DASHBOARD', 11, MUTED, True).pack(anchor='w', padx=px(21), pady=(0, px(6)))
-        for key, caption in group.items():
-            button = Button(rail, caption, nav_icon=key, height=41, command=lambda k=key: app.show_page(k))
-            button.pack(fill='x', padx=px(11), pady=px(2))
-            app.nav_buttons[key] = button
-    footer = app.profile_controls = row(rail, side='bottom', padx=px(15), pady=px(14))
-    label(footer, 'Current profile', 13, MUTED, True).pack(anchor='w', pady=(0, px(7)))
-    selector, app.profile_selector = field(footer, app.profile_name, kind='combo', state='readonly', width=10)
-    selector.pack(fill='x')
-    app.profile_selector.bind('<<ComboboxSelected>>', app.switch_profile)
-    Button(footer, '+  New profile', command=app.new_profile, height=35).pack(fill='x', pady=(px(8), px(15)))
-    label(footer, f'Behavioral Guard   /   {VERSION}', 11, MUTED).pack()
+def install_motion(app, scrollbar):
+    """Play each entrance once, including cards revealed by scrolling."""
+    scroll = app.page_canvas
+    app.hover_card = None
+    pending = None
 
-    compact = None
+    def reveal():
+        nonlocal pending
+        pending = None
+        top = scroll.winfo_rooty()
+        bottom = top+scroll.winfo_height()
+        for index, item in enumerate(app.root.reveal_targets):
+            y = item.winfo_rooty()+item.winfo_height()//2
+            visible = item.winfo_viewable() and top <= y <= bottom
+            if visible and not item.in_view:
+                item.play(delay=45+(index%4)*32)
+            item.in_view = visible
+        banner_y = app.banner.winfo_rooty()+app.banner.winfo_height()//2
+        visible = app.banner.winfo_viewable() and top <= banner_y <= bottom
+        if visible and not app.banner.in_view:
+            app.banner.play()
+        app.banner.in_view = visible
 
-    def fit_height(event):
-        nonlocal compact
-        short = event.height < px(585)
-        if compact == short:
+    def schedule(event=None):
+        nonlocal pending
+        if pending is None and app.root.guard_motion:
+            pending = scroll.after_idle(reveal)
+
+    def view(first, last):
+        scrollbar.set(first, last)
+        schedule()
+
+    def cancel(event):
+        nonlocal pending
+        if pending is not None:
+            scroll.after_cancel(pending)
+            pending = None
+
+    def hover(event):
+        card = event.widget
+        while card is not None and not getattr(card, 'interactive', False):
+            card = getattr(card, 'master', None)
+        if card is app.hover_card:
             return
-        compact = short
-        brand.pack_configure(pady=(px(9), px(10)) if short else (px(22), px(24)))
-        divider.pack_configure(pady=px(7 if short else 15))
-        footer.pack_configure(pady=px(7 if short else 14))
-        for button in app.nav_buttons.values():
-            button.configure(height=px(33 if short else 41))
-            button.pack_configure(pady=px(1 if short else 2))
+        if app.hover_card:
+            app.hover_card.hover(False)
+        app.hover_card = card
+        if card:
+            card.hover(True)
 
-    rail.bind('<Configure>', fit_height)
+    def clear(event):
+        if event.widget is app.root and app.hover_card:
+            app.hover_card.hover(False)
+            app.hover_card = None
+
+    app.refresh_motion = schedule
+    app.banner.in_view = False
+    for item in app.root.reveal_targets:
+        item.bind('<Map>', schedule, add='+')
+    scroll.configure(yscrollcommand=view)
+    scroll.bind('<Map>', schedule, add='+')
+    scroll.bind('<Destroy>', cancel, add='+')
+    app.root.bind('<Motion>', hover, add='+')
+    app.root.bind('<Leave>', clear, add='+')
 
 
 def consent(parent, app):
@@ -448,7 +537,7 @@ def consent(parent, app):
 def overview(app):
     page = app.pages['overview']
     hero = app.banner = Ribbon(page, MOTION)
-    hero.pack(fill='x', pady=(0, GAP))
+    hero.pack(fill='x', padx=px(3), pady=(0, GAP+px(3)))
     app.start_button = Button(hero, textvariable=app.banner_action, kind='primary', height=42,
                               command=lambda: app.show_page('training') if app.mode == 'train' else app.start())
     app.beacon = hero.beacon
@@ -462,7 +551,7 @@ def overview(app):
     key = row(graph, pady=(px(9), 0))
     for name, color in (('Speed', BLUE), ('Rhythm', ACCENT), ('Alert level', AMBER)):
         label(key, ('┄  ' if color == AMBER else '●  ')+name, 13, color, True).pack(side='left', padx=(0, px(18)))
-    app.chart = tk.Canvas(graph, height=px(138), width=1, bg=PANEL, highlightthickness=0, bd=0)
+    app.chart = glass.Canvas(graph, height=px(138))
     app.chart.pack(fill='x', pady=(px(6), 0))
     paragraph(graph, 'Higher lines mean a bigger change from your usual typing.', size=13)
     paragraph(graph, app.threshold_note, AMBER, 13)
@@ -475,17 +564,17 @@ def overview(app):
     for index, (caption, detail, attribute) in enumerate((
             ('Saved pattern', app.recorded_detail, 'recorded_canvas'),
             ('Current activity', app.current_detail, 'current_canvas'))):
-        column = tk.Frame(pair, bg=PANEL)
+        column = glass.Canvas(pair)
         column.grid(row=0, column=index, sticky='nsew', padx=(px(5), 0) if index else (0, px(5)))
         label(column, caption, 13, TEXT, True).pack(anchor='w')
-        canvas = tk.Canvas(column, height=px(123), width=1, bg=PANEL, highlightthickness=0, bd=0)
+        canvas = glass.Canvas(column, height=px(123))
         canvas.pack(fill='x', pady=(px(5), px(3)))
         setattr(app, attribute, canvas)
         label(column, detail, 12, MUTED).pack(anchor='w')
     app.heatmap_canvas = app.current_canvas
     legend = row(maps, pady=(px(5), 0))
     label(legend, 'Less', 12, MUTED).pack(side='left')
-    scale = tk.Canvas(legend, width=px(73), height=px(7), bg=PANEL, bd=0, highlightthickness=0)
+    scale = glass.Canvas(legend, width=px(73), height=px(7))
     scale.pack(side='left', padx=px(8))
     paint_scale(scale)
     label(legend, 'More', 12, MUTED).pack(side='left')
@@ -500,42 +589,57 @@ def overview(app):
     paragraph(latest, app.alert_time, AMBER, 12, (px(8), 0))
     history_head = title(history, 'Recent activity', 'history', ACCENT)
     label(history_head, 'This session', 12, MUTED).pack(side='right')
-    area = row(history, pady=(px(12), 0))
-    app.log = tk.Text(area, height=4, width=1, bg=PANEL, fg=TEXT, bd=0, highlightthickness=0,
+    log_box = Surface(history, color='#241b32', padding=px(9), radius=px(11), inset=True)
+    log_box.pack(fill='x', pady=(px(11), 0))
+    area = log_box.body
+    app.log = tk.Text(area, height=4, width=1, bg=area['bg'], fg=TEXT, bd=0, highlightthickness=0,
                       font=face(13), state='disabled', wrap='word', spacing3=px(6), cursor='arrow')
     app.log.tag_configure('time', foreground=ACCENT)
     app.log.tag_configure('alert', foreground=AMBER)
     log_scroll = ttk.Scrollbar(area, orient='vertical', command=app.log.yview, style='Page.Vertical.TScrollbar')
-    log_scroll.pack(side='right', fill='y')
     app.log.pack(side='left', fill='both', expand=True)
-    app.log.configure(yscrollcommand=log_scroll.set)
-    app.log_empty = label(area, 'Your activity will show up here.', 13, MUTED,
-                          wraplength=px(300), anchor='w', justify='left')
+
+    def scroll_log(first, last):
+        log_scroll.set(first, last)
+        if float(first) <= 0 and float(last) >= 1:
+            log_scroll.pack_forget()
+        elif not log_scroll.winfo_manager():
+            log_scroll.pack(side='right', fill='y', before=app.log)
+
+    app.log.configure(yscrollcommand=scroll_log)
+    app.log_empty = tk.Label(area, text='Your activity will show up here.', font=face(13),
+                             fg=MUTED, bg=app.log['bg'], bd=0)
     app.log_empty.place(x=0, y=0)
     settings(app, page)
 
 
 def measurements(app, parent):
     grid = row(parent)
-    tiles, app.readings, app.hints = [], [], []
+    tiles, app.readings, app.hints, app.metrics, app.sources = [], [], [], [], []
+    app.live_profile, app.traces = None, [deque(maxlen=24) for _ in range(4)]
+    app.totals, app.series = (None,)*4, ((),)*4
     for caption, symbol, shade in (('Typing speed', 'typing', ACCENT), ('Key hold time', 'hold', VIOLET),
                                    ('Mouse speed', 'mouse', BLUE), ('Time at edges', 'edge', AMBER)):
         background = blend(PANEL, shade, .055)
-        tile = surface(grid, background, px(14), blend(BORDER, shade, .15))
+        tile = surface(grid, background, px(17), tint=shade)
         tiles.append(tile)
         line = row(tile.body)
         icon(line, symbol, px(27), shade, blend(background, shade, .12)).pack(side='left', padx=(0, px(8)))
         label(line, caption, 14, TEXT, True).pack(side='left')
-        value, hint = tk.StringVar(parent, '—'), tk.StringVar(parent)
+        value, hint, source = tk.StringVar(parent, '—'), tk.StringVar(parent), tk.StringVar(parent)
         app.readings.append(value)
         app.hints.append(hint)
-        paragraph(tile.body, value, shade, 23, (px(5), 0), True)
+        app.sources.append(source)
+        label(line, source, 11, shade, True).pack(side='right')
+        meter = Metric(tile.body, shade)
+        meter.pack(fill='x', pady=(px(4), 0))
+        app.metrics.append(meter)
         paragraph(tile.body, hint, MUTED, 13, (px(3), 0))
     columns = None
 
     def layout(event=None):
         nonlocal columns
-        count = 4 if event and event.width >= px(827) else 2
+        count = 4 if event and event.width >= px(864) else 2
         if count == columns:
             return
         columns = count
@@ -546,7 +650,7 @@ def measurements(app, parent):
             tile.grid(row=index//count, column=column, sticky='nsew',
                       padx=(GAP//2 if column else 0, 0 if column == count-1 else GAP//2), pady=(0, GAP))
     layout()
-    grid.bind('<Configure>', layout)
+    grid.bind('<Configure>', layout, add='+')
 
 
 def settings(app, page):
@@ -567,7 +671,7 @@ def settings(app, page):
     paragraph(mouse, app.mouse_check_status, ACCENT, 13)
     saved = card(page)
     Button(saved, 'Open training', command=lambda: app.show_page('training')).pack(side='right')
-    summary = tk.Frame(saved, bg=PANEL)
+    summary = glass.Canvas(saved)
     summary.pack(side='left', fill='x', expand=True)
     title(summary, 'Your training', 'training')
     detail = row(summary, pady=(px(8), 0))
@@ -575,22 +679,44 @@ def settings(app, page):
         label(detail, caption, 13, MUTED).pack(side='left', padx=(0, px(7)))
         label(detail, variable, 13, ACCENT, True).pack(side='left', padx=(0, px(16)))
 
-    _, keys, mouse = split(page, weights=(47, 53), stack_at=835)
-    app.saved_values = {}
+    _, keys, mouse = split(page, stack_at=864)
+    app.saved_values, app.display_values, app.saved_charts, app.unit_buttons = {}, {}, {}, {}
+    app.saved_notes, app.exact = {}, set()
     app.saved_stamp = None
-    for group, caption, symbol, color, names in (
-            (keys, 'Saved typing', 'typing', ACCENT,
-             ('Typical speed', 'Typical key hold', 'Gap between keys', 'Gap variation', 'Key hold alert above')),
-            (mouse, 'Saved mouse activity', 'mouse', BLUE,
-             ('Typical speed', 'Speed variation', 'Average turn', 'Time at edges', 'Burst alert above'))):
-        title(group, caption, symbol, color)
-        paragraph(group, 'Typical values are the median of your saved samples.', size=13, pady=(px(5), px(8)))
-        for name in names:
-            container = row(group, pady=px(3))
-            label(container, name, 13, MUTED).pack(side='left')
-            value = tk.StringVar(group, '—')
-            app.saved_values[symbol, name] = value
-            label(container, value, 14, TEXT, True).pack(side='right')
+    saved_group(app, keys, 'Saved typing', 'typing', ACCENT, 0,
+                ('Typical speed', 'Typical key hold', 'Gap between keys', 'Gap variation', 'Key hold alert above'))
+    saved_group(app, mouse, 'Saved mouse activity', 'mouse', BLUE, 2,
+                ('Typical speed', 'Speed variation', 'Average turn', 'Time at edges', 'Burst alert above'))
+
+
+def saved_group(app, group, caption, symbol, color, index, names):
+    def toggle():
+        app.exact.symmetric_difference_update({symbol})
+        detail.configure(text='Simple units' if symbol in app.exact else 'Exact units')
+        app.saved_stamp = None
+        refresh_saved(app)
+
+    head = title(group, caption, symbol, color)
+    detail = app.unit_buttons[symbol] = Button(head, 'Exact units', kind='quiet', height=28, command=toggle)
+    detail.pack(side='right')
+    for name in names:
+        app.saved_values[symbol, name] = tk.StringVar(group, '—')
+        app.display_values[symbol, name] = tk.StringVar(group, '—')
+    summary = row(group, pady=(px(9), px(4)))
+    label(summary, app.display_values[symbol, names[0]], 21, color, True).pack(side='left')
+    label(summary, 'Typical speed', 12, MUTED).pack(side='left', padx=px(10))
+    chart = app.saved_charts[symbol] = SpeedChart(group, color, index)
+    chart.pack(fill='x')
+    note = app.saved_notes[symbol] = tk.StringVar(group)
+    paragraph(group, note, MUTED, 12, pady=(px(6), px(11)))
+    for name in names[1:]:
+        container = row(group, pady=px(4))
+        caption = {'Typical key hold': 'Time holding a key', 'Gap variation': 'How much gaps vary',
+                   'Speed variation': 'How much speed varies', 'Average turn': 'Typical turn',
+                   'Burst alert above': 'Speed alert above'}.get(name, name)
+        label(container, caption, 13, MUTED).pack(side='left')
+        label(container, app.display_values[symbol, name], 13,
+              AMBER if name == names[-1] else TEXT, True).pack(side='right')
 
 
 def refresh_saved(app):
@@ -598,12 +724,16 @@ def refresh_saved(app):
     profile = app.profile or {}
     keys, mouse = profile.get('keyboard', []), profile.get('mouse', [])
     rates = profile.get('typing_speed_samples', [])
+    width = screen_width(app.collector.layout)
     # Snapshot the bounded lists so a new approval invalidates the display cache.
-    stamp = (app.profile_id, tuple(keys), tuple(mouse), tuple(rates),
-             profile.get('mouse_speed_limit'), profile.get('key_dwell_max_ms'), app.mode)
+    stamp = (app.profile_id, tuple(map(tuple, keys)), tuple(map(tuple, mouse)), tuple(rates),
+             profile.get('mouse_speed_limit'), profile.get('key_dwell_max_ms'), app.mode, width,
+             tuple(profile.get('key_hold_samples', ())), profile.get('key_hold_approved_max'))
     if stamp == app.saved_stamp:
         return
     app.saved_stamp = stamp
+    app.series = saved_series(profile)
+    app.totals = tuple(median(series) if series else None for series in app.series)
     band = typing_speed_band(profile)
     hold = dwell_limits(profile) if app.mode == 'monitor' else None
     burst = learned_mouse_limit(profile) if app.mode == 'monitor' else 0
@@ -616,8 +746,35 @@ def refresh_saved(app):
         f'{median(row[3] for row in mouse):.1%}' if mouse and len(mouse[0]) == 4 else '—',
         f'{burst:,.0f} px/s' if burst else '—',
     ]
-    for variable, text in zip(app.saved_values.values(), values, strict=True):
-        set_text(variable, text)
+    simple = [
+        format_metric(0, app.totals[0], width),
+        *(seconds(median(row[i] for row in keys)) if keys else '—' for i in range(3)),
+        seconds(hold[1]) if hold else '—',
+        pace(app.totals[2], width),
+        pace(median(row[1] for row in mouse), width) if mouse else '—',
+        values[7], values[8], pace(burst, width) if burst else '—',
+    ]
+    for key, raw, friendly in zip(app.saved_values, values, simple, strict=True):
+        set_text(app.saved_values[key], raw)
+        set_text(app.display_values[key], raw if key[0] in app.exact else friendly)
+    for symbol, index in (('typing', 0), ('mouse', 2)):
+        series = app.series[index]
+        chart = app.saved_charts[symbol]
+        chart.display(series, width, symbol in app.exact)
+        count = len(chart.values)
+        if not count:
+            note = ('Each bar shows how fast you typed in one sample.' if symbol == 'typing'
+                    else 'One screen means the width of your main display.')
+        elif symbol == 'mouse':
+            note = (f'{crossing(app.totals[2], width)} at your usual speed.' if app.totals[2]
+                    else 'One screen means the width of your main display.')
+        elif not rates:
+            note = 'Estimated from the gaps between your saved key presses.'
+        else:
+            samples = f'Latest {count} of {len(series)}' if count < len(series) else str(count)
+            note = (f'{samples} saved samples. Point to a bar to compare speeds.' if count > 1
+                    else 'Each bar shows how fast you typed in one sample.')
+        set_text(app.saved_notes[symbol], note)
 
 
 def training_page(app):
@@ -677,7 +834,7 @@ def profile_page(app):
     page = app.pages['profile']
     details = card(page, color=HERO, border='#55416f')
     Button(details, 'New profile', command=app.new_profile).pack(side='right', padx=(px(15), 0))
-    info = tk.Frame(details, bg=HERO)
+    info = glass.Canvas(details)
     info.pack(side='left', expand=True, fill='x')
     paragraph(info, app.profile_name, TEXT, 22, (0, 0), True)
     paragraph(info, app.profile_summary, ACCENT, 14)
@@ -697,7 +854,7 @@ def profile_page(app):
     title(privacy, 'What stays on this PC', 'lock')
     paragraph(privacy, 'The app saves timings and mouse maps. It never saves what you type or the exact path of your mouse.')
     paragraph(privacy, 'Your password is hashed. The measurements are stored in local files without encryption.')
-    title(remove, 'Delete profile')
+    title(remove, 'Delete profile', 'remove', RED)
     paragraph(remove, 'This deletes the selected profile, including its training and maps. You’ll need its password.')
     app.delete_button = Button(remove, 'Delete profile', command=app.delete, kind='danger')
     app.delete_button.pack(anchor='w', pady=(px(16), 0))

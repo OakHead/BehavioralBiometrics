@@ -1,6 +1,7 @@
 """Render existing measurements without generating synthetic activity or storing new history."""
 from PIL import Image, ImageTk
 
+import glass
 from heatmap import COLORS, HeatField
 from ui_theme import ACCENT, AMBER, BLUE, BORDER, MUTED, PANEL, TEXT, face, px
 
@@ -41,6 +42,7 @@ def paint_map(app, canvas, heatmap, field, slot):
     previous = app.map_images.get(slot)
     if previous is None or previous[0] != stamp:
         canvas.delete('all')
+        glass.paint(canvas)
         picture = None
         if heatmap.samples:
             mapped = map_image(field or HeatField(heatmap), w, h)
@@ -81,6 +83,7 @@ def paint_map(app, canvas, heatmap, field, slot):
 def draw_signal(app, threshold):
     canvas = app.chart
     canvas.delete('all')
+    glass.paint(canvas)
     width, height = max(px(250), canvas.winfo_width()), max(px(118), canvas.winfo_height())
     left, right = px(5), width-px(6)
     base = height-px(25)
@@ -91,7 +94,8 @@ def draw_signal(app, threshold):
     history = app.typing_history or [(value, None) for value in app.history]
     for level in (0, .25, .5, .75, 1):
         canvas.create_line(left, y(level), right, y(level), fill=BORDER)
-    canvas.create_line(left, y(threshold), right, y(threshold), fill=AMBER, dash=(5, 5), tags='threshold')
+    canvas.create_line(left, y(threshold), right, y(threshold), fill=AMBER, width=px(1.6),
+                       dash=(5, 5), tags='threshold')
     if not history:
         prompt = ('Waiting for typing' if app.active and app.mode == 'monitor' else
                   'Your typing will appear here during protection.')

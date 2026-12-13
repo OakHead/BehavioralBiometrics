@@ -6,6 +6,8 @@ import time
 import tkinter as tk
 
 from PIL import Image, ImageDraw, ImageTk
+import glass
+from motion import Tween
 
 
 @lru_cache(maxsize=96)
@@ -76,6 +78,20 @@ def glyph(name, size, color, badge=None):
             line(2, y, x-2, y)
             line(x+2, y, 22, y)
             box(x-2, y-2, 4, 4, 2)
+    elif name == 'layers':
+        line(2, 7, 12, 2, 22, 7, 12, 12, 2, 7)
+        line(2, 12, 12, 17, 22, 12)
+        line(2, 17, 12, 22, 22, 17)
+    elif name == 'new':
+        box(2, 2, 20, 20, 10)
+        line(7, 12, 17, 12)
+        line(12, 7, 12, 17)
+    elif name == 'remove':
+        line(3, 6, 21, 6)
+        line(9, 6, 9, 3, 15, 3, 15, 6)
+        line(5, 6, 6, 21, 18, 21, 19, 6)
+        line(10, 10, 10, 17)
+        line(14, 10, 14, 17)
     elif name == 'history':
         brush.arc(pts(2, 2, 22, 22), 165, 465, fill=color, width=stroke)
         line(2.5, 4, 2.5, 10, 8, 10)
@@ -89,10 +105,59 @@ def glyph(name, size, color, badge=None):
     return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
+class Symbol(glass.Canvas):
+    """A single gesture when a title enters view or receives attention."""
+    def __init__(self, parent, name, size, color, badge=None):
+        super().__init__(parent, width=size+4, height=size+4)
+        self.name = name
+        self.size = size
+        self.original = glyph(name, size, color, badge)
+        self.photo = ImageTk.PhotoImage(self.original, master=self)
+        self.center = size/2+2
+        self.handle = self.create_image(self.center, self.center, image=self.photo)
+        self.motion = Tween(self)
+        self.in_view = False
+        self.bind('<Enter>', lambda _: self.play())
+        self.bind('<Unmap>', self._hide, add='+')
+
+    def _hide(self, event):
+        self.in_view = False
+        self._draw(1.)
+
+    def play(self, delay=0):
+        if self.motion.timer is None:
+            self.motion.play(.55 if self.name == 'alerts' else .42, self._draw, delay=delay)
+
+    def _draw(self, t):
+        if t == 1:
+            self.itemconfigure(self.handle, image=self.photo)
+            self.coords(self.handle, self.center, self.center)
+            self.frame = None
+            return
+        pulse = math.sin(math.pi*t)
+        angle = 0
+        if self.name == 'alerts':
+            angle = 24*math.sin(t*math.tau*2.4)*(1-t)**1.5
+        elif self.name in ('history', 'hold', 'phone', 'maps', 'lock'):
+            angle = 14*math.sin(t*math.tau)*pulse
+        if angle:
+            self.frame = ImageTk.PhotoImage(self.original.rotate(
+                angle, resample=Image.Resampling.BICUBIC, expand=True), master=self)
+            self.itemconfigure(self.handle, image=self.frame)
+        lift = pulse * (1 if angle else max(2, self.size*.10))
+        self.coords(self.handle, self.center, self.center-lift)
+
+
 def icon(parent, name, size, color, badge=None):
-    photo = ImageTk.PhotoImage(glyph(name, size, color, badge), master=parent)
-    widget = tk.Label(parent, image=photo, bg=parent['bg'], bd=0, padx=0, pady=0)
-    widget.photo = photo
+    widget = Symbol(parent, name, size, color, badge)
+    plane = glass.nearest(parent)
+    surface = plane.canvas.master if plane else None
+    if getattr(surface, 'interactive', False):
+        surface.heading = widget
+        parent.bind('<Enter>', lambda _: widget.play(), add='+')
+        parent.winfo_toplevel().reveal_targets.append(widget)
+    else:
+        widget.bind('<Map>', lambda _: widget.play())
     return widget
 
 
@@ -162,7 +227,7 @@ def infinity_frame(background, phase):
 
 
 class Beacon(tk.Canvas):
-    """Original infinity animation. Stop all callbacks for hidden or static views."""
+    """One sweep on entry, hover or a status change. Only startup repeats."""
     def __init__(self, master, size, motion, startup=False):
         w, h = size, round(size*.62)
         super().__init__(master, width=w, height=h, bg=master['bg'], bd=0, highlightthickness=0)
@@ -171,7 +236,8 @@ class Beacon(tk.Canvas):
         self.started = time.monotonic()
         self.backdrop = Image.new('RGB', (w,h), self['bg'])
         self.handle = self.create_image(0, 0, anchor='nw')
-        self.bind('<Map>', self.resume)
+        self.bind('<Map>', self.play)
+        self.bind('<Enter>', self.play)
         self.bind('<Unmap>', self.stop)
         self.bind('<Destroy>', self.stop)
         self.paint()
@@ -184,28 +250,26 @@ class Beacon(tk.Canvas):
         changing = (self.busy, getattr(self, 'active', False)) != (busy, active)
         self.busy, self.active = busy, active
         if changing:
-            self.stop()
-            self.started = time.monotonic()
-            self.resume()
-            if self.timer is None:
-                self.paint()
+            self.play()
 
-    def paint(self):
-        animated = self.motion and (self.busy or getattr(self, 'active', False))
-        elapsed = time.monotonic()-self.started
-        phase = (elapsed/(1.65 if self.busy else 4.25)+.14)%1 if animated else .14
+    def paint(self, phase=.14):
         self.picture = ImageTk.PhotoImage(infinity_frame(self.backdrop, phase), master=self)
         self.itemconfigure(self.handle, image=self.picture)
 
-    def resume(self, event=None):
-        if (self.motion and (self.busy or getattr(self, 'active', False))
-                and self.timer is None and self.winfo_viewable()):
-            self.paint()
-            self.timer = self.after(30 if self.busy else 45, self.advance)
+    def play(self, event=None):
+        if self.motion and self.timer is None and self.winfo_viewable():
+            self.started = time.monotonic()
+            self.advance()
 
     def advance(self):
         self.timer = None
-        self.resume()
+        t = (time.monotonic()-self.started)/(1.65 if self.startup else 1.18)
+        if t >= 1 and not self.startup:
+            self.paint()
+            return
+        progress = t if self.startup else t*t*(3-2*t)
+        self.paint((.14+progress)%1)
+        self.timer = self.after(25, self.advance)
 
     def stop(self, event=None):
         if self.timer is not None:

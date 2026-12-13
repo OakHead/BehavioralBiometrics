@@ -1,17 +1,20 @@
-"""A single responsive violet treatment for setup, training and protection."""
+"""A violet glass ribbon with a short sweep of starlight."""
+import math
 import random
 import tkinter as tk
 
 from PIL import Image, ImageDraw, ImageTk
 
-from ui_theme import TITLE_FONT, face, px
+import glass
+from motion import Tween
+from ui_theme import TITLE_FONT, face, px, blend
 from visuals import Beacon
 
 
 def violet_gradient(width, height, background, radius=18, stars=True):
     """Create the gradient once per layout. No full-screen work on animation ticks."""
-    stops = ((0, (51, 19, 79)), (.28, (70, 27, 107)), (.58, (99, 38, 145)),
-             (.82, (138, 60, 188)), (1, (200, 139, 248)))
+    stops = ((0, (55, 25, 88)), (.28, (74, 34, 115)), (.58, (103, 46, 153)),
+             (.82, (145, 72, 200)), (1, (206, 149, 255)))
     if not stars:
         stops = ((0, (124, 55, 171)), (.6, (189, 112, 245)), (1, (239, 201, 255)))
     palette = []
@@ -29,8 +32,8 @@ def violet_gradient(width, height, background, radius=18, stars=True):
     if stars:
         rng = random.Random(35)
         ink = ImageDraw.Draw(panel, 'RGBA')
-        for i in range(max(20,width//9)):
-            x = int(width*(.55+.45*rng.random()**.55))
+        for i in range(max(20,width//11)):
+            x = int(width*(.48+.52*rng.random()**.62))
             y = rng.randrange(height)
             r = rng.choice((.5,.7,1,1.3,1.6))
             r = max(.5,r*px(10)/10)
@@ -58,11 +61,57 @@ class Ribbon(tk.Canvas):
         self.background = None
         self.state_key = None
         self.content = None
-        self.bind('<Configure>',self._layout)
+        self.motion = motion
+        self.twinkle = Tween(self)
+        rng = random.Random(4)
+        self.stars = [(rng.uniform(.54, .976), rng.uniform(.12, .89), rng.uniform(1.3, 3.1))
+                      for _ in range(30)]
+        self.ground = None
+        plane = glass.nearest(parent)
+        if plane:
+            plane.watch(self, self._glass)
+        self.bind('<Configure>', self._layout, add='+')
+        self.bind('<Map>', self.play, add='+')
+        self.bind('<Enter>', self.play)
+        self.bind('<Unmap>', lambda _: self.delete('spark'), add='+')
+
+    def _glass(self, plane, x, y):
+        self.ground = plane.art.crop((x, y, x+self.winfo_width(), y+self.winfo_height()))
+        self.background = self.state_key = None
+        self._layout()
+
+    def play(self, event=None):
+        if not self.motion or not self.winfo_viewable() or self.twinkle.timer is not None:
+            return
+        self.beacon.play()
+        self.twinkle.play(1.15, self._sparkle)
+
+    def _sparkle(self, t):
+        self.delete('spark')
+        if not self.background or t >= 1:
+            return
+        width, height = self.background.size
+        for i, (u, v, size) in enumerate(self.stars):
+            local = (t - (u-.54)*1.16 - .045*(i%3))/.4
+            if not 0 < local < 1:
+                continue
+            strength = math.sin(math.pi*local)**2
+            x = round(u*width + px(local*5))
+            y = round(v*height - px(local*6))
+            r = max(1, px(size*strength))
+            tone = '#%02x%02x%02x' % self.background.getpixel((x,y))
+            color = blend(tone, '#fff7ff', strength*.91)
+            self.create_polygon(x-r,y, x-r*.2,y-r*.2, x,y-r*1.6, x+r*.2,y-r*.2,
+                                x+r,y, x+r*.2,y+r*.2, x,y+r*1.6, x-r*.2,y+r*.2,
+                                fill=color, outline='', tags='spark')
+        self.tag_lower('spark', 'copy')
 
     def display(self, title, detail, button=None, check=None, badge=''):
+        changed = self.content and self.content[0] != title
         self.content = title,detail,button,check,badge
         self._layout()
+        if changed:
+            self.play()
 
     def _layout(self, event=None):
         if not self.content or self.winfo_width() < px(280):
@@ -100,7 +149,15 @@ class Ribbon(tk.Canvas):
         self.coords(line,left,y+title_h+px(5))
         resized = self.background is None or self.background.size != (width,height)
         if resized:
-            self.background = violet_gradient(width,height,self.fill_color,px(16))
+            if self.ground is not None and self.ground.size == (width, height):
+                gradient = violet_gradient(width, height, self.fill_color, 0)
+                fill = Image.blend(self.ground, gradient, .86)
+                self.background = glass.panel(self.ground, fill, px(19), 0, .35)
+            else:
+                self.background = violet_gradient(width,height,self.fill_color,px(18))
+            for item in (button, check):
+                if item:
+                    item.ribbon_key = None
             self.image = ImageTk.PhotoImage(self.background, master=self)
             self.delete('gradient')
             self.create_image(0,0,anchor='nw',image=self.image,tags='gradient')

@@ -1,11 +1,14 @@
 """Shared colors and rounded Tk controls. No additional packages are required."""
 import ctypes
+import math
 import os
 from locations import ASSETS
 import tkinter as tk
 from tkinter import ttk, font as tkfont
 
-from PIL import ImageTk
+from PIL import Image, ImageTk
+import glass
+from motion import Tween
 from visuals import glyph
 
 # Match Windows scaling without allowing the rail to take over a compact screen.
@@ -31,13 +34,13 @@ def face(size, bold=False):
     return BODY_FONT, -px(size), 'bold' if bold else 'normal'
 
 
-BG = '#100b18'
-RAIL = '#181021'
+BG = '#100c19'
+RAIL = '#191324'
 PANEL = '#21172f'
-FIELD = '#312341'
-BORDER = '#443352'
+FIELD = '#33283f'
+BORDER = '#514261'
 TEXT = '#fbf6ff'
-MUTED = '#c7b6d6'
+MUTED = '#d0c5df'
 ACCENT = '#79e2d3'
 AMBER = '#ffd092'
 RED = '#ff839e'
@@ -95,14 +98,30 @@ def rounded(canvas, x1, y1, x2, y2, radius=14, **kwargs):
 
 
 class Surface(tk.Frame):
-    def __init__(self, parent, color=PANEL, radius=18, padding=20, border=BORDER, **kwargs):
+    def __init__(self, parent, color=PANEL, radius=18, padding=20, border=BORDER, tint=None,
+                 inset=False, **kwargs):
         super().__init__(parent, bg=parent.cget('bg'), **kwargs)
         self.color, self.radius, self.padding, self.border = color, radius, padding, border
         self.canvas = tk.Canvas(self, bg=self.cget('bg'), width=1, height=1, highlightthickness=0, bd=0)
         self.canvas.pack(fill='both', expand=True)
-        self.body = tk.Frame(self.canvas, bg=color)
+        self.ground = None
+        self.source = glass.nearest(parent)
+        self.interactive = self.source is not None and not inset and color != FIELD
+        if self.source:
+            self.source.watch(self, self._repaint)
+        if self.interactive:
+            self.tint = tint or (VIOLET if color == HERO else None)
+            self.plane = glass.Plane(self.canvas)
+            self.body = glass.Canvas(self.canvas, bg=color)
+            self.pulse = Tween(self)
+            self.inset = px(3)
+            self.hovered = False
+            self.heading = None
+            self.bind('<Unmap>', self._reset, add='+')
+        else:
+            self.body = tk.Frame(self.canvas, bg=color)
         self.window = self.canvas.create_window(padding, padding, window=self.body, anchor='nw')
-        self.body.bind('<Configure>', self._measure)
+        self.body.bind('<Configure>', self._measure, add='+')
         self.canvas.bind('<Configure>', self._resize)
         self.after_idle(self._measure)
 
@@ -113,11 +132,68 @@ class Surface(tk.Frame):
 
     def _resize(self, event=None):
         width, height = self.canvas.winfo_width(), self.canvas.winfo_height()
-        self.canvas.delete('surface')
-        rounded(self.canvas, 1, 1, width-1, height-1, self.radius,
-                fill=self.color, outline=self.border, tags='surface')
-        self.canvas.tag_lower('surface')
         self.canvas.itemconfigure(self.window, width=max(1, width-2*self.padding))
+        if self.source is None:
+            self.canvas.delete('surface')
+            rounded(self.canvas, 1, 1, width-1, height-1, self.radius,
+                    fill=self.color, outline=self.border, tags='surface')
+            self.canvas.tag_lower('surface')
+        elif event is None and self.ground is not None:
+            self._paint_field()
+
+    def _repaint(self, source, x, y):
+        width, height = self.winfo_width(), self.winfo_height()
+        if min(width, height) <= 1:
+            return
+        self.ground = source.art.crop((x, y, x+width, y+height))
+        if self.interactive:
+            self.fill = glass.material(self.ground, self.tint)
+            self.plane.show(glass.panel(self.ground, self.fill, self.radius, self.inset))
+            self.highlight = None
+            if self.hovered:
+                self._edge(1, .45)
+        else:
+            self._paint_field()
+
+    def _paint_field(self):
+        art = Image.new('RGB', self.ground.size, self.border)
+        art.paste(self.color, (0, 0, *art.size), glass.mask_for(art.size, self.radius-1, 1))
+        art = Image.composite(art, self.ground, glass.mask_for(art.size, self.radius, 0))
+        self.picture = ImageTk.PhotoImage(art, master=self)
+        self.canvas.delete('surface')
+        self.canvas.create_image(0, 0, anchor='nw', image=self.picture, tags='surface')
+        self.canvas.tag_lower('surface')
+
+    def _edge(self, outset, light):
+        # Animate only the outer edge. The content and neighboring cards stay put.
+        if self.ground is None:
+            return
+        if not outset and not light:
+            self.canvas.itemconfigure(self.plane.item, image=self.plane.photo)
+            self.highlight = None
+        else:
+            art = glass.panel(self.ground, self.fill, self.radius, self.inset-outset, light)
+            self.highlight = ImageTk.PhotoImage(art, master=self)
+            self.canvas.itemconfigure(self.plane.item, image=self.highlight)
+
+    def _reset(self, event):
+        self.hovered = False
+        self._edge(0, 0)
+
+    def hover(self, entered):
+        if not self.interactive or self.hovered == entered:
+            return
+        self.hovered = entered
+        if entered and self.heading:
+            self.heading.play()
+
+        def draw(t):
+            if entered:
+                lift = math.sin(math.pi*t)**2
+                self._edge(round(t+lift*(self.inset-.6)), .45*t + .66*lift)
+            else:
+                self._edge(round(1-t), .45*(1-t))
+        self.pulse.play(.32 if entered else .12, draw)
 
 
 class Button(tk.Canvas):
@@ -132,9 +208,11 @@ class Button(tk.Canvas):
         self._trace = None
         super().__init__(parent, width=px(width or 160), height=px(height), bg=parent.cget('bg'),
                          bd=0, highlightthickness=0, takefocus=True, cursor='hand2', **kwargs)
+        if not hasattr(parent, 'beacon'):
+            glass.follow(self)
         if self.variable is not None:
             self._trace = self.variable.trace_add('write', self._changed)
-        self.bind('<Configure>', self._draw)
+        self.bind('<Configure>', self._draw, add='+')
         self.bind('<Enter>', lambda event: self._hover(True))
         self.bind('<Leave>', lambda event: self._hover(False))
         self.bind('<FocusIn>', lambda event: self._focus(True))
@@ -168,7 +246,7 @@ class Button(tk.Canvas):
 
     def _animate_hover(self):
         target = 6 if self.hover else 0
-        if not MOTION:
+        if not getattr(self.winfo_toplevel(), 'guard_motion', MOTION):
             self.hover_level = target
         elif self.hover_level != target:
             self.hover_level += 1 if self.hover else -1
@@ -181,6 +259,7 @@ class Button(tk.Canvas):
 
     def _draw(self, event=None):
         self.delete('all')
+        glass.paint(self)
         if hasattr(self, 'underlay'):
             self.create_image(0, 0, anchor='nw', image=self.underlay)
         disabled = self.state == 'disabled'
@@ -204,15 +283,21 @@ class Button(tk.Canvas):
             fill, foreground = (self['bg'] if self.kind == 'quiet' else '#2a2035'), '#a59ab9'
         width = self.winfo_width() if self.winfo_width() > 1 else int(self.cget('width'))
         height = self.winfo_height() if self.winfo_height() > 1 else int(self.cget('height'))
-        rounded(self, 1, 1, width-1, height-1, px(15), fill=fill,
-                outline=VIOLET if self.focused and not disabled else fill, width=2)
+        quiet = self.kind == 'quiet' and (disabled or not self.hover_level)
+        edge = '' if quiet or self.nav_icon or self.kind == 'primary' else blend(fill, TEXT, .13)
+        if self.kind == 'selected':
+            edge = blend(fill, VIOLET, .52)
+        rounded(self, 1, 1, width-1, height-1, px(13), fill='' if quiet else fill,
+                outline=VIOLET if self.focused and not disabled else edge,
+                width=2 if self.focused and not disabled else 1)
         text = self.variable.get() if self.variable is not None else self.text
         if self.nav_icon:
             if foreground not in self.icon_cache:
                 self.icon_cache[foreground] = ImageTk.PhotoImage(
                     glyph(self.nav_icon, px(19), foreground), master=self)
-            self.create_image(px(22), height/2, image=self.icon_cache[foreground])
-            self.create_text(px(42), height/2, text=text, fill=foreground, font=self.font, anchor='w')
+            self.create_image(px(21), height/2, image=self.icon_cache[foreground])
+            if width > px(50):
+                self.create_text(px(43), height/2, text=text, fill=foreground, font=self.font, anchor='w')
         else:
             self.create_text(width/2, height/2, text=text, fill=foreground, font=self.font)
 
@@ -253,11 +338,13 @@ class Check(tk.Canvas):
     def __init__(self, parent, text, variable, command=None):
         super().__init__(parent, bg=parent.cget('bg'), bd=0, highlightthickness=0,
                          height=38, takefocus=True, cursor='hand2')
+        if not hasattr(parent, 'beacon'):
+            glass.follow(self)
         self.text, self.variable, self.command = text, variable, command
         self.font = tkfont.Font(root=parent, family=BODY_FONT, size=-px(13))
         self.focused = False
         self._trace = variable.trace_add('write', self._draw)
-        self.bind('<Configure>', self._draw)
+        self.bind('<Configure>', self._draw, add='+')
         self.bind('<Button-1>', self.toggle)
         self.bind('<space>', self.toggle)
         self.bind('<FocusIn>', lambda event: self._focus(True))
@@ -275,6 +362,7 @@ class Check(tk.Canvas):
 
     def _draw(self, *args):
         self.delete('all')
+        glass.paint(self)
         if hasattr(self, 'underlay'):
             self.create_image(0, 0, anchor='nw', image=self.underlay)
         selected = self.variable.get()
@@ -303,7 +391,8 @@ class Progress(tk.Canvas):
         self.maximum, self.value = maximum, value
         self.picture_key = None
         super().__init__(parent, bg=parent.cget('bg'), height=px(12), bd=0, highlightthickness=0)
-        self.bind('<Configure>', self._draw)
+        glass.follow(self)
+        self.bind('<Configure>', self._draw, add='+')
 
     def _draw(self, event=None):
         from ribbon import violet_gradient
@@ -313,6 +402,7 @@ class Progress(tk.Canvas):
             return
         self.picture_key = (width, filled)
         self.delete('all')
+        glass.paint(self)
         rounded(self, 0, 0, width, height, height//2, fill=FIELD, outline='')
         if filled:
             image = violet_gradient(filled, height, FIELD, height//2, stars=False)
@@ -354,6 +444,7 @@ def _field_focus(shell, focused):
 
 def configure(root):
     root.configure(bg=BG)
+    root.guard_motion = MOTION
     for name in ('TkDefaultFont', 'TkTextFont', 'TkMenuFont', 'TkHeadingFont'):
         tkfont.nametofont(name, root=root).configure(family=TITLE_FONT if name == 'TkHeadingFont' else BODY_FONT, size=11)
     style = ttk.Style(root)

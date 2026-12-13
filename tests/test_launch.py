@@ -1,4 +1,5 @@
 """Startup behavior without recording input or opening a real protection session."""
+import gc
 import os
 from pathlib import Path
 import tempfile
@@ -30,6 +31,8 @@ class FirstRunTests(unittest.TestCase):
 
 class StartupTests(unittest.TestCase):
     def setUp(self):
+        # Finalize prior test windows on the Tk thread before starting a worker.
+        gc.collect()
         temporary_root = Path(__file__).resolve().parent/'data'
         temporary_root.mkdir(exist_ok=True)
         self.temporary = tempfile.TemporaryDirectory(prefix='startup-test-', dir=temporary_root)

@@ -1,4 +1,5 @@
 """TLS phone API tests run on loopback and never lock Windows."""
+import gc
 import hashlib
 import io
 import json
@@ -12,6 +13,12 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse, parse_qs
 from urllib.request import Request, build_opener, ProxyHandler, HTTPSHandler
 from phone_bridge import PhoneBridge
+
+
+def setUpModule():
+    # A previous Tk test can leave cycles for the next Python garbage collection.
+    # Running those finalizers in a TLS worker can abort Tcl on Windows.
+    gc.collect()
 
 
 class PhoneApiTests(unittest.TestCase):

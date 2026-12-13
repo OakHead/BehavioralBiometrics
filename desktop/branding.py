@@ -4,7 +4,7 @@ from PIL import ImageTk
 from visuals import shield_art
 
 APP_NAME = 'Behavioral Guard'
-VERSION = '3.5.0'
+VERSION = '4.0.0'
 STARTUP_TITLE = f'{APP_NAME} | Starting'
 LOGO = ASSETS/'shield.png'
 

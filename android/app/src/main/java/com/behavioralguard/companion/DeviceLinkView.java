@@ -57,9 +57,9 @@ final class DeviceLinkView extends View {
         boolean move = ValueAnimator.areAnimatorsEnabled() && isShown() && getWindowVisibility() == VISIBLE;
         float seconds = (SystemClock.uptimeMillis()-start)/1000f;
         float t = move ? Math.min(1, seconds/.55f) : 1;
-        float phase = move ? (seconds%2.2f)/2.2f : .5f;
+        float phase = move ? Math.min(1f, seconds/1.2f) : 1f;
         paintDevices(canvas, getWidth(), getHeight(), t, phase);
-        if (move && (connected || t < 1)) postInvalidateDelayed(33);
+        if (move && (t < 1 || (connected && phase < 1))) postInvalidateDelayed(33);
     }
 
     // A launcher can host ImageViews but cannot inflate this custom View.

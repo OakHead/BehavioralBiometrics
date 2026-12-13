@@ -22,7 +22,7 @@ import android.widget.TextView;
 
 abstract class GuardActivity extends Activity {
     static final int BG = 0xff0e0d18, PANEL = 0xff1c1a2c, FIELD = 0xff2a2841, BORDER = 0xff393450,
-        TEXT = 0xfff6f3ff, MUTED = 0xffbcb5d0, TEAL = 0xff79e2d3, RED = 0xffff839e,
+        TEXT = 0xfff6f3ff, MUTED = 0xffd0c5df, TEAL = 0xff79e2d3, RED = 0xffff839e,
         VIOLET = 0xffc4a3ff, LAVENDER = 0xffe4d2ff, AMBER = 0xffffd092, HERO = 0xff271d3d;
     private Typeface titleFont, bodyFont, strongFont;
 
@@ -68,7 +68,7 @@ abstract class GuardActivity extends Activity {
 
     LinearLayout screen() {
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(gradient(0xff161321, BG, 0));
+        scroll.setBackgroundResource(R.drawable.guard_backdrop);
         scroll.setFillViewport(true);
         FrameLayout frame = new FrameLayout(this);
         scroll.addView(frame);
@@ -127,19 +127,27 @@ abstract class GuardActivity extends Activity {
         ImageView mark = new ImageView(this);
         mark.setImageResource(R.drawable.shield);
         mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        layout = new LinearLayout.LayoutParams(dp(34), dp(34));
+        layout = new LinearLayout.LayoutParams(dp(40), dp(40));
         layout.setMarginEnd(dp(11));
         row.addView(mark, layout);
         TextView name = title(row, getString(R.string.app_name), 20);
         name.setTextColor(TEXT);
         name.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        reveal(row, 0);
+    }
+
+    GradientDrawable glassPanel(boolean hero) {
+        GradientDrawable pane = hero ? gradient(0x92412066, 0x58623f88, 24)
+                                     : gradient(0x18f0dcff, 0x0bf0dcff, 20);
+        pane.setStroke(dp(1), hero ? 0x59eedaff : 0x34eedaff);
+        return pane;
     }
 
     LinearLayout card(LinearLayout parent, boolean hero) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(18), dp(18), dp(18), dp(16));
-        card.setBackground(hero ? gradient(0xff38295a, 0xff211b35, 24) : gradient(0xff201e33, PANEL, 20));
+        card.setBackground(glassPanel(hero));
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
         layout.bottomMargin = dp(14);
         parent.addView(card, layout);
