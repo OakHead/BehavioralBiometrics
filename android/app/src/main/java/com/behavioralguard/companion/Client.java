@@ -127,5 +127,6 @@ final class Client {
         request(load(context), "/v1/respond", body);
         SharedPreferences state = prefs(context);
         state.edit().putString("answered", identifier).apply();
+        GuardWidget.refresh(context);
     }
 }

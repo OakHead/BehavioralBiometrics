@@ -1,7 +1,7 @@
 """Small, local vector artwork for the Windows UI. All sizes are in device pixels."""
 from functools import lru_cache
 import math
-from pathlib import Path
+from locations import ASSETS
 import time
 import tkinter as tk
 
@@ -99,63 +99,109 @@ def icon(parent, name, size, color, badge=None):
 @lru_cache(maxsize=6)
 def shield_art(size):
     """Use the app's existing shield, including its transparent margins."""
-    with Image.open(Path(__file__).with_name('assets')/'shield.png') as source:
+    with Image.open(ASSETS/'shield.png') as source:
         return source.convert('RGBA').resize((size, size), Image.Resampling.LANCZOS)
 
 
-@lru_cache(maxsize=8)
-def halo(size, background):
-    width = size*2
-    image = Image.new('RGB', (width, width), background)
-    brush = ImageDraw.Draw(image, 'RGBA')
-    for radius in range(size, 0, -1):
-        opacity = int(100*(1-radius/size)**1.65)
-        brush.ellipse((size-radius, size-radius, size+radius, size+radius),
-                      fill=(134, 88, 215, opacity))
-    for ratio, shade in ((.96, '#524269'), (.75, '#695087'), (.55, '#8064a5')):
-        r = round(size*ratio)
-        brush.ellipse((size-r, size-r, size+r, size+r), outline=shade, width=2)
-    side = round(width*.47)
-    mark = shield_art(side)
-    image.paste(mark, ((width-side)//2, (width-side)//2), mark)
-    return image
+@lru_cache(maxsize=12)
+def infinity_points(width, height):
+    # A continuous, arc-length sampled figure eight. The highlight moves at a
+    # constant visual speed, including through the central crossing.
+    turns = 360
+    original = [(width*(.5+.421*math.sin(t)), height*(.5+.301*math.sin(2*t)))
+                for t in (n*2*math.pi/turns for n in range(turns+1))]
+    distances = [0.]
+    for a, b in zip(original, original[1:]):
+        distances.append(distances[-1]+math.dist(a, b))
+    points = []
+    i = 0
+    for segment in range(161):
+        distance = distances[-1]*segment/160
+        while i < turns-1 and distances[i+1] < distance:
+            i += 1
+        fraction = (distance-distances[i])/(distances[i+1]-distances[i])
+        points.append(tuple(round(a+(b-a)*fraction) for a, b in zip(original[i], original[i+1])))
+    return points
+
+
+def infinity_frame(background, phase):
+    """Draw the complete ribbon and a bright, tapered tail over its crossing."""
+    w, h = background.size
+    zoom = 3
+    width, height = w*zoom, h*zoom
+    points = infinity_points(width, height)
+    overlay = Image.new('RGBA', (width, height))
+    brush = ImageDraw.Draw(overlay)
+    thick = max(6, round(width*.083))
+    brush.line(points, fill='#37114f', width=thick+zoom*2, joint='curve')
+    brush.line(points, fill='#bb82ed', width=thick, joint='curve')
+    # The rising strand passes under the falling one at the center.
+    crossing = points[-13:-1] + points[:14]
+    brush.line(crossing, fill='#5b2784', width=thick+zoom*4, joint='curve')
+    brush.line(crossing, fill='#d5a4fa', width=thick, joint='curve')
+    lead = phase*160
+    for idx in range(160):
+        age = (lead-idx)%160
+        if age > 79:
+            continue
+        brightness = (1-age/80)**1.3
+        shade = tuple(round(low+(high-low)*brightness) for low,high in
+                      zip((187,130,237), (255,253,255)))
+        brush.line(points[idx:idx+2], fill=shade, width=thick)
+        cx, cy = points[idx]
+        r = thick*.48
+        brush.ellipse((cx-r,cy-r,cx+r,cy+r),fill=shade)
+    index = int(lead)%160
+    x,y = (a+(b-a)*(lead-int(lead)) for a,b in zip(points[index],points[index+1]))
+    for radius, shade in ((thick*.55, '#fffaff'), (thick*.27, 'white')):
+        brush.ellipse((x-radius,y-radius,x+radius,y+radius),fill=shade)
+    result = background.copy()
+    result.paste(overlay.resize((w,h), Image.Resampling.LANCZOS), (0,0),
+                 overlay.getchannel('A').resize((w,h), Image.Resampling.LANCZOS))
+    return result
 
 
 class Beacon(tk.Canvas):
-    """A short reveal and orbit, with no timer when motion is off or the view is hidden."""
+    """Original infinity animation. Stop all callbacks for hidden or static views."""
     def __init__(self, master, size, motion, startup=False):
-        super().__init__(master, width=size, height=size, bg=master['bg'], bd=0, highlightthickness=0)
-        self.size, self.motion, self.startup = size, motion, startup
+        w, h = size, round(size*.62)
+        super().__init__(master, width=w, height=h, bg=master['bg'], bd=0, highlightthickness=0)
+        self.motion, self.startup, self.busy = motion, startup, startup
         self.timer = None
         self.started = time.monotonic()
-        self.track = halo(size, self['bg'])
-        self.handle = self.create_image(size//2, size//2)
+        self.backdrop = Image.new('RGB', (w,h), self['bg'])
+        self.handle = self.create_image(0, 0, anchor='nw')
         self.bind('<Map>', self.resume)
         self.bind('<Unmap>', self.stop)
         self.bind('<Destroy>', self.stop)
-        self.paint(1.0)
+        self.paint()
 
-    def paint(self, elapsed):
-        n = self.size
-        phase = elapsed*(90 if self.startup else 28)
-        layer = self.track.copy()
-        draw = ImageDraw.Draw(layer)
-        for ring, angle, color, length in ((.96, phase-33, '#c4a3ff', 68), (.75, 175-phase, '#79e2d3', 43)):
-            r = round(n*ring)
-            draw.arc((n-r, n-r, n+r, n+r), angle-length, angle, color, width=max(3, n//29))
-            a = math.radians(angle)
-            x, y = n+(r-1)*math.cos(a), n+(r-1)*math.sin(a)
-            d = n*.055
-            draw.ellipse((x-d, y-d, x+d, y+d), fill=color)
-        fraction = 1-(1-min(1, elapsed/.4))**3
-        side = round(n*(.82+.18*fraction))
-        self.picture = ImageTk.PhotoImage(layer.resize((side, side), Image.Resampling.LANCZOS), master=self)
+    def set_backdrop(self, image):
+        self.backdrop = image
+        self.paint()
+
+    def set_mode(self, busy, active):
+        changing = (self.busy, getattr(self, 'active', False)) != (busy, active)
+        self.busy, self.active = busy, active
+        if changing:
+            self.stop()
+            self.started = time.monotonic()
+            self.resume()
+            if self.timer is None:
+                self.paint()
+
+    def paint(self):
+        animated = self.motion and (self.busy or getattr(self, 'active', False))
+        elapsed = time.monotonic()-self.started
+        phase = (elapsed/(1.65 if self.busy else 4.25)+.14)%1 if animated else .14
+        self.picture = ImageTk.PhotoImage(infinity_frame(self.backdrop, phase), master=self)
         self.itemconfigure(self.handle, image=self.picture)
 
     def resume(self, event=None):
-        if self.motion and self.timer is None and self.winfo_viewable():
-            self.paint(time.monotonic()-self.started)
-            self.timer = self.after(32 if self.startup else 50, self.advance)
+        if (self.motion and (self.busy or getattr(self, 'active', False))
+                and self.timer is None and self.winfo_viewable()):
+            self.paint()
+            self.timer = self.after(30 if self.busy else 45, self.advance)
 
     def advance(self):
         self.timer = None

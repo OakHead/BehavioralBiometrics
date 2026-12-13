@@ -12,7 +12,8 @@ from plots import draw_signal, paint_map, paint_scale
 from ui_theme import (BG, RAIL, PANEL, FIELD, BORDER, TEXT, MUTED, ACCENT, AMBER,
                       HERO, VIOLET, LAVENDER, BLUE, TITLE_FONT, MOTION, blend,
                       Surface, Button, Check, Progress, field, configure, px, face)
-from visuals import Beacon, icon
+from visuals import icon
+from ribbon import Ribbon
 
 
 PAGES = {
@@ -167,7 +168,7 @@ def update_banner(app):
         heading, detail = 'Let’s get you set up', 'Open training to set up a profile and teach the app your habits.'
     elif app.active:
         if app.mode == 'train':
-            heading, detail = 'Training in progress', app.progress.get() + '  ·  Keep using your PC as usual.'
+            heading, detail = 'Training in progress', app.progress.get() + '  ·  ' + app.training_hint.get()
         elif risk == 'Updating profile':
             heading, detail = 'Updating your profile', status
         elif risk == 'Checking activity':
@@ -187,21 +188,10 @@ def update_banner(app):
     set_text(app.next_step, detail)
     set_text(app.banner_action, 'Open training' if app.mode == 'train' else
              'Getting ready…' if busy else app.start_text.get())
-    show_consent = bool(ready or app.active)
-    if show_consent and not app.banner_check.winfo_manager():
-        app.banner_check.pack(fill='x', pady=(px(6), 0))
-    elif not show_consent:
-        app.banner_check.pack_forget()
-    if app.active:
-        app.start_button.pack_forget()
-        if not app.active_badge.winfo_manager():
-            app.active_badge.pack(side='right', padx=px(5))
-        app.active_badge.configure(text='●   Training' if app.mode == 'train' else '●   Live',
-                                   fg=VIOLET if app.mode == 'train' else ACCENT)
-    else:
-        app.active_badge.pack_forget()
-        if not app.start_button.winfo_manager():
-            app.start_button.pack(side='right')
+    app.beacon.set_mode(busy, app.active)
+    badge = ('●   Training' if app.mode == 'train' else '●   Live') if app.active else ''
+    app.banner.display(heading, detail, button=None if app.active else app.start_button,
+                       check=app.banner_check if ready or app.active else None, badge=badge)
 
 
 def refresh(app):
@@ -209,6 +199,9 @@ def refresh(app):
     set_text(app.profile_summary, 'No profile selected' if not app.profile else
              'Ready for protection' if ready else 'Preparing profile' if busy else 'Training needed')
     app.training_start_button.configure(state='disabled' if busy or app.active else 'normal')
+    available = not (busy or app.active or app.mode == 'building')
+    app.practice_button.configure(state='normal' if available else 'disabled',
+                                  text='Practice alert' if available else 'Pause to practice')
     for button in app.pause_buttons:
         button.configure(state='normal' if app.active else 'disabled')
     app.delete_button.configure(state='normal' if app.profile else 'disabled')
@@ -339,7 +332,7 @@ def build(app):
         'recorded_detail': '', 'current_detail': '', 'area_info': '', 'profile_summary': '',
         'mode_help': '', 'next_step': '', 'typing_speed_text': '0.0 keys/s', 'typing_reference_text': '',
         'mouse_mode_help': '', 'mouse_check_status': '', 'phone_status': '', 'page_title': 'Dashboard',
-        'banner_title': '', 'banner_action': '', 'map_note': '', 'threshold_note': '',
+        'training_hint': '', 'banner_title': '', 'banner_action': '', 'map_note': '', 'threshold_note': '',
         'alert_time': '', 'alert_reason': '', 'alert_comparison': '',
     }
     for name, value in defaults.items():
@@ -454,18 +447,13 @@ def consent(parent, app):
 
 def overview(app):
     page = app.pages['overview']
-    hero = card(page, padding=px(14), color=HERO, border='#55416f')
+    hero = app.banner = Ribbon(page, MOTION)
+    hero.pack(fill='x', pady=(0, GAP))
     app.start_button = Button(hero, textvariable=app.banner_action, kind='primary', height=42,
                               command=lambda: app.show_page('training') if app.mode == 'train' else app.start())
-    app.start_button.pack(side='right')
-    app.active_badge = label(hero, '', 14, ACCENT, True)
-    app.beacon = Beacon(hero, px(80), MOTION)
-    app.beacon.pack(side='left', padx=(px(2), px(17)))
-    copy = tk.Frame(hero, bg=HERO)
-    copy.pack(side='left', fill='x', expand=True, padx=(0, px(8)))
-    paragraph(copy, app.banner_title, TEXT, 22, (0, 0), True)
-    paragraph(copy, app.next_step, LAVENDER, 14, (px(4), 0))
-    app.banner_check = consent(copy, app)
+    app.beacon = hero.beacon
+    app.banner_check = consent(hero, app)
+    app.banner_check.bind('<Configure>', lambda event: hero._layout(), add='+')
     measurements(app, page)
 
     plots, graph, maps = split(page, weights=(47, 53), stack_at=835)
@@ -503,7 +491,10 @@ def overview(app):
     label(legend, 'More', 12, MUTED).pack(side='left')
     paragraph(maps, app.map_note, MUTED, 13)
     app.sections['alerts'], latest, history = split(page, weights=(47, 53))
-    title(latest, 'Latest alert', 'alerts', AMBER)
+    alert_head = title(latest, 'Latest alert', 'alerts', AMBER)
+    app.practice_button = Button(alert_head, 'Practice alert', kind='quiet', height=30,
+                                 command=app.practice_alert)
+    app.practice_button.pack(side='right')
     paragraph(latest, app.alert_reason, TEXT, 15, (px(13), 0), True)
     paragraph(latest, app.alert_comparison, MUTED, 13, (px(7), 0))
     paragraph(latest, app.alert_time, AMBER, 12, (px(8), 0))
@@ -649,7 +640,13 @@ def training_page(app):
     label(progress, 'Session progress', 13, MUTED).pack(side='left')
     label(progress, app.progress, 15, ACCENT, True).pack(side='right')
     app.training_bar = Progress(session, maximum=300)
-    app.training_bar.pack(fill='x', pady=(0, px(14)))
+    app.training_bar.pack(fill='x', pady=(0, px(10)))
+    paragraph(session, app.training_hint, LAVENDER, 15, (0, px(6)), True)
+    counts = row(session, pady=(0, px(12)))
+    for caption, value, color in (('Typing', app.keyboard_text, ACCENT), ('Mouse', app.mouse_text, VIOLET)):
+        label(counts, caption, 13, MUTED).pack(side='left', padx=(0, px(7)))
+        label(counts, value, 13, color, True).pack(side='left', padx=(0, px(20)))
+    label(counts, 'Active samples', 12, MUTED).pack(side='left')
     consent(session, app).pack(fill='x', pady=(0, px(9)))
     actions = row(session)
     app.training_start_button = Button(actions, textvariable=app.start_text, command=app.start, kind='primary')

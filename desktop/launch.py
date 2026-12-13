@@ -11,9 +11,7 @@ import threading
 import time
 import traceback
 from branding import APP_NAME, STARTUP_TITLE, VERSION
-
-BASE = Path(__file__).resolve().parent
-DATA = BASE/'data'
+from locations import DATA
 
 
 class InstanceLock:
@@ -52,9 +50,8 @@ class Starter:
     def __init__(self, root, directory=DATA, loader=None):
         import tkinter as tk
         from branding import set_icon
-        from visuals import Beacon
-        from ui_theme import (configure, Surface, HERO, TEXT, LAVENDER, RED, TITLE_FONT,
-                              MOTION, VIOLET, ACCENT, FIELD, px, face, blend)
+        from ribbon import Ribbon
+        from ui_theme import configure, Surface, HERO, TEXT, RED, MOTION, VIOLET, FIELD, px, face, blend
         self.root, self.directory = root, Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.loader = loader or (lambda: importlib.import_module('app'))
@@ -63,22 +60,16 @@ class Starter:
         self.ready = self.failed = False
         root.title(STARTUP_TITLE)
         configure(root)
-        width, height = px(510), px(250)
+        width, height = px(548), px(236)
         root.geometry(f'{width}x{height}+{max(0, (root.winfo_screenwidth()-width)//2)}+{max(0, (root.winfo_screenheight()-height)//2)}')
         self.frame = Surface(root, padding=px(23), color=HERO, border='#55416f', radius=px(28))
         self.frame.pack(fill='both', expand=True, padx=px(10), pady=px(10))
         body = self.frame.body
         set_icon(root)
-        heading = tk.Frame(body, bg=HERO)
+        heading = Ribbon(body, MOTION, startup=True)
         heading.pack(fill='x')
-        self.beacon = Beacon(heading, px(105), MOTION, startup=True)
-        self.beacon.pack(side='left', padx=(0, px(18)))
-        copy = tk.Frame(heading, bg=HERO)
-        copy.pack(side='left', expand=True, fill='x')
-        tk.Label(copy, text=APP_NAME, bg=HERO, fg=TEXT,
-                 font=(TITLE_FONT, -px(25))).pack(anchor='w')
-        tk.Label(copy, text='Windows   /   '+VERSION, bg=HERO, fg=LAVENDER,
-                 font=face(13)).pack(anchor='w')
+        heading.display(APP_NAME, 'Windows   /   '+VERSION)
+        self.beacon = heading.beacon
         self.status = tk.StringVar(value='Getting your dashboard ready…')
         self.status_label = tk.Label(body, textvariable=self.status, bg=HERO, fg=TEXT,
                                      wraplength=px(418), justify='left', font=face(14))
@@ -87,7 +78,7 @@ class Starter:
         self.bar = tk.Canvas(body, height=px(4), bg=FIELD, highlightthickness=0, bd=0)
         self.bar.pack(fill='x')
         self.pulse_timer = None
-        self.pulse_colors = [blend(VIOLET, ACCENT, i/28) for i in range(29)]
+        self.pulse_colors = [blend('#8638c7', '#f2d6ff', i/28) for i in range(29)]
 
         def animate():
             self.pulse_timer = None
@@ -103,7 +94,16 @@ class Starter:
         self.bar.bind('<Destroy>', lambda event: self.stop_motion())
         self.bar.bind('<Map>', lambda event: animate() if self.pulse_timer is None else None)
         root.lift()
-        root.after(100, self.start_worker)
+        self.worker_timer = root.after(100, self.start_worker)
+        self.poll_timer = None
+        root.bind('<Destroy>', self._cancel_startup, add='+')
+
+    def _cancel_startup(self, event):
+        if event.widget is self.root:
+            for token in self.worker_timer, self.poll_timer:
+                if token is not None:
+                    self.root.after_cancel(token)
+            self.worker_timer = self.poll_timer = None
 
     def stop_motion(self):
         if self.pulse_timer is not None:
@@ -119,6 +119,7 @@ class Starter:
             pass
 
     def start_worker(self):
+        self.worker_timer = None
         self.record('Loading window opened; importing AI tools.')
 
         def load():
@@ -128,7 +129,7 @@ class Starter:
                 self.results.put((None, traceback.format_exc()))
 
         threading.Thread(target=load, daemon=True, name='BehaviorGuard-startup').start()
-        self.root.after(50, self.poll)
+        self.poll_timer = self.root.after(50, self.poll)
 
     def fail(self, detail):
         self.failed = True
@@ -138,7 +139,7 @@ class Starter:
         try:
             with (self.directory/'startup-error.log').open('a', encoding='utf-8') as log:
                 log.write(time.strftime('%Y-%m-%d %H:%M:%S')+'\n'+detail+'\n')
-            location = 'Details are in data/startup-error.log.'
+            location = f'See {self.directory / "startup-error.log"}.'
         except OSError:
             location = 'The error log could not be saved.'
         self.record('Startup failed. See startup-error.log.')
@@ -151,12 +152,13 @@ class Starter:
             self.root.geometry(f'{self.root.winfo_width()}x{height}')
 
     def poll(self):
+        self.poll_timer = None
         try:
             module, error = self.results.get_nowait()
         except queue.Empty:
             if time.monotonic()-self.started > 12:
                 self.status.set('Still starting. Please wait a moment...')
-            self.root.after(50, self.poll)
+            self.poll_timer = self.root.after(50, self.poll)
             return
         if error:
             self.fail(error)
@@ -179,7 +181,7 @@ def main():
     try:
         DATA.mkdir(exist_ok=True)
         if os.name == 'nt':
-            name = 'Local\\BehaviorGuard-'+hashlib.sha256(str(BASE).lower().encode()).hexdigest()[:24]
+            name = 'Local\\BehaviorGuard-'+hashlib.sha256(str(DATA).lower().encode()).hexdigest()[:24]
             lock = InstanceLock(name)
             if not lock.first:
                 show_existing_window()
@@ -202,7 +204,7 @@ def main():
         except OSError:
             pass
         if os.name == 'nt':
-            ctypes.windll.user32.MessageBoxW(None, f'{APP_NAME} could not start. See data/startup-error.log for details.', APP_NAME, 16)
+            ctypes.windll.user32.MessageBoxW(None, f'{APP_NAME} could not start. See {DATA / "startup-error.log"} for details.', APP_NAME, 16)
     finally:
         if lock:
             lock.close()

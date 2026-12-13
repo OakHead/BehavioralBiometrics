@@ -8,3 +8,14 @@ runtime/
 *.idsig
 /*.zip
 startup-error.log
+build/
+dist/
+*.spec
+*.exe
+*.p12
+*.jks
+*.pem
+*.key
+*.keystore
+signing.json
+.pytest_cache/

@@ -2,6 +2,7 @@ package com.behavioralguard.companion;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
@@ -57,11 +58,24 @@ final class DeviceLinkView extends View {
         float seconds = (SystemClock.uptimeMillis()-start)/1000f;
         float t = move ? Math.min(1, seconds/.55f) : 1;
         float phase = move ? (seconds%2.2f)/2.2f : .5f;
-        float size = Math.min(getWidth()/256f, getHeight()/112f);
+        paintDevices(canvas, getWidth(), getHeight(), t, phase);
+        if (move && (connected || t < 1)) postInvalidateDelayed(33);
+    }
+
+    // A launcher can host ImageViews but cannot inflate this custom View.
+    Bitmap widgetFrame(boolean online, float phase) {
+        connected = online;
+        Bitmap bitmap = Bitmap.createBitmap(240, 105, Bitmap.Config.ARGB_8888);
+        paintDevices(new Canvas(bitmap), 240, 105, 1f, phase);
+        return bitmap;
+    }
+
+    private void paintDevices(Canvas canvas, int width, int height, float t, float phase) {
+        float size = Math.min(width/256f, height/112f);
         if (size <= 0) return;
         int tint = connected ? GuardActivity.TEAL : GuardActivity.VIOLET;
         int state = canvas.save();
-        canvas.translate((getWidth()-size*256)/2, (getHeight()-size*112)/2);
+        canvas.translate((width-size*256)/2, (height-size*112)/2);
         canvas.scale(size, size);
         pen.setStyle(Paint.Style.FILL);
         pen.setShader(glow);
@@ -114,6 +128,5 @@ final class DeviceLinkView extends View {
             canvas.drawLine(206.5f, 47.5f, 206.5f, 60.5f, pen);
         }
         canvas.restoreToCount(state);
-        if (move && (connected || t < 1)) postInvalidateDelayed(33);
     }
 }

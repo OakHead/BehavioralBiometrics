@@ -1,6 +1,9 @@
 package com.behavioralguard.companion;
 
 import android.Manifest;
+import android.app.AlertDialog;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -86,13 +89,7 @@ public class MainActivity extends GuardActivity {
         pairingStatus.setVisibility(View.GONE);
         pairingStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         pairingStatus.setTag("pairingStatus");
-        forgetButton = button(pairingCard, "Forget this PC", -1, view -> {
-            stopService(new Intent(this, ListenService.class));
-            Client.prefs(this).edit().clear().apply();
-            pairingError = "";
-            lastPresented = "";
-            refreshStatus(false);
-        });
+        forgetButton = button(pairingCard, "Forget this PC", -1, view -> confirmForget());
         if (Client.prefs(this).contains("secret")) pairingCard.setVisibility(View.GONE);
         else reveal(pairingCard, 65);
 
@@ -101,6 +98,15 @@ public class MainActivity extends GuardActivity {
         button(controls, "Notification settings", 0,
             view -> startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        AppWidgetManager widgets = getSystemService(AppWidgetManager.class);
+        if (widgets != null && widgets.isRequestPinAppWidgetSupported()) {
+            button(controls, "Add home screen widget", 0, view -> {
+                if (!widgets.requestPinAppWidget(new ComponentName(this, GuardWidget.class), null, null)) {
+                    Toast.makeText(this, "Touch and hold your home screen, then choose Widgets.",
+                        Toast.LENGTH_LONG).show();
+                }
+            });
+        }
         pairButton = button(controls, "Manage pairing", 0, view -> {
             if (pairingCard.getVisibility() != View.VISIBLE) {
                 pairingCard.setVisibility(View.VISIBLE);
@@ -120,7 +126,11 @@ public class MainActivity extends GuardActivity {
         readPairingIntent(intent);
     }
 
-    @Override protected void onResume() { super.onResume(); handler.post(refresh); }
+    @Override protected void onResume() {
+        super.onResume();
+        handler.post(refresh);
+        GuardWidget.refresh(this);
+    }
     @Override protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -143,11 +153,37 @@ public class MainActivity extends GuardActivity {
         }
     }
 
+    private void confirmForget() {
+        SharedPreferences prefs = Client.prefs(this);
+        String device = prefs.getString("device", "");
+        String name = prefs.getString("pc", "your PC");
+        if (!prefs.contains("secret") || pairingInProgress) return;
+        AlertDialog prompt = new AlertDialog.Builder(this)
+            .setTitle("Forget " + name + "?")
+            .setMessage("Phone alerts will stop. You’ll need to pair this PC again to get alerts.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Forget PC", (dialog, which) -> {
+                // A delayed confirmation must never remove a replacement pairing.
+                if (pairingInProgress || !device.equals(prefs.getString("device", null))) return;
+                stopService(new Intent(this, ListenService.class));
+                prefs.edit().clear().apply();
+                pairing.setText("");
+                pairingError = "";
+                lastPresented = "";
+                refreshStatus(false);
+                GuardWidget.refresh(this);
+            }).create();
+        prompt.show();
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(RED);
+        prompt.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(LAVENDER);
+    }
+
     private void toggleListening() {
         SharedPreferences prefs = Client.prefs(this);
         if (ListenService.listening() && prefs.getBoolean("listening", false)) {
             stopService(new Intent(this, ListenService.class));
             prefs.edit().putBoolean("listening", false).remove("alert").apply();
+            GuardWidget.refresh(this);
             refreshStatus(false);
         } else {
             listen();
@@ -219,6 +255,7 @@ public class MainActivity extends GuardActivity {
 
     private void pairingDone() {
         pairingInProgress = false;
+        GuardWidget.refresh(this);
         connect.setEnabled(true);
         refreshStatus(false);
     }

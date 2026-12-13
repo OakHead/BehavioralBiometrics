@@ -11,9 +11,9 @@ from dialogs import Dialog
 from heatmap import HeatField
 from metrics import Collector, MouseHeatmap, ScreenLayout
 from plots import map_image
-from test_metrics import FakeInput
-from test_profiles import profile
-from test_workflow import ImmediateExecutor
+from tests.test_metrics import FakeInput
+from tests.test_profiles import profile
+from tests.test_workflow import ImmediateExecutor
 from ui_theme import px
 from visuals import Beacon
 

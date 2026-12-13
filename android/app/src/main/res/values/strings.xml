@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Behavioral Guard</string>
+    <string name="widget_description">See your phone connection, pause alerts or review a request from your home screen.</string>
 </resources>

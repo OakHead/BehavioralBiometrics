@@ -9,8 +9,8 @@ from unittest.mock import Mock, patch, PropertyMock
 
 from app import App, MIN_WINDOWS, password_hash
 from metrics import Collector, MouseHeatmap, ScreenLayout
-from test_metrics import FakeInput
-from test_profiles import profile
+from tests.test_metrics import FakeInput
+from tests.test_profiles import profile
 
 
 class ImmediateExecutor:

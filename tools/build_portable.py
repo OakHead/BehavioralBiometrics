@@ -6,7 +6,7 @@ import struct
 import sys
 
 
-PROJECT = Path(__file__).resolve().parent
+PROJECT = Path(__file__).resolve().parent.parent
 DEPENDENCIES = ('numpy', 'scipy', 'joblib', 'cloudpickle', 'threadpoolctl', 'scikit-learn',
                 'cryptography', 'cffi', 'pycparser', 'qrcode', 'pillow')
 

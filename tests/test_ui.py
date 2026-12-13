@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 from app import App
 from dialogs import Dialog
-from test_profiles import profile
-from test_workflow import ImmediateExecutor
+from tests.test_profiles import profile
+from tests.test_workflow import ImmediateExecutor
 from ui_theme import configure
 
 

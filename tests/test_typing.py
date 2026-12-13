@@ -2,7 +2,7 @@
 import unittest
 from detection import assess_typing_speed, typing_speed_band
 from metrics import Collector, ScreenLayout
-from test_metrics import FakeInput
+from tests.test_metrics import FakeInput
 
 
 class TypingMeasurementTests(unittest.TestCase):

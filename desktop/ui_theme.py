@@ -1,7 +1,7 @@
 """Shared colors and rounded Tk controls. No additional packages are required."""
 import ctypes
 import os
-from pathlib import Path
+from locations import ASSETS
 import tkinter as tk
 from tkinter import ttk, font as tkfont
 
@@ -31,23 +31,23 @@ def face(size, bold=False):
     return BODY_FONT, -px(size), 'bold' if bold else 'normal'
 
 
-BG = '#0e0d18'
-RAIL = '#151321'
-PANEL = '#1c1a2c'
-FIELD = '#2c2942'
-BORDER = '#34314a'
-TEXT = '#f6f3ff'
-MUTED = '#bcb5d0'
+BG = '#100b18'
+RAIL = '#181021'
+PANEL = '#21172f'
+FIELD = '#312341'
+BORDER = '#443352'
+TEXT = '#fbf6ff'
+MUTED = '#c7b6d6'
 ACCENT = '#79e2d3'
 AMBER = '#ffd092'
 RED = '#ff839e'
-HERO = '#251e3b'
-VIOLET = '#c4a3ff'
-LAVENDER = '#e4d2ff'
-BLUE = '#9bb9ff'
-TILE = '#212137'
-ACTIVE = '#37294e'
-FONTS = Path(__file__).resolve().parent/'assets'/'fonts'
+HERO = '#301747'
+VIOLET = '#d3a2ff'
+LAVENDER = '#f2dcff'
+BLUE = '#a8b9ff'
+TILE = '#281c37'
+ACTIVE = '#49305f'
+FONTS = ASSETS/'fonts'
 
 
 def packaged_font(filename, family, fallback):
@@ -181,22 +181,27 @@ class Button(tk.Canvas):
 
     def _draw(self, event=None):
         self.delete('all')
+        if hasattr(self, 'underlay'):
+            self.create_image(0, 0, anchor='nw', image=self.underlay)
         disabled = self.state == 'disabled'
         if self.kind == 'primary':
-            fill, highlight, foreground = VIOLET, LAVENDER, '#1a1227'
+            if hasattr(self, 'underlay'):
+                fill, highlight, foreground = '#f9efff', '#ffffff', '#461b64'
+            else:
+                fill, highlight, foreground = VIOLET, LAVENDER, '#251037'
         elif self.kind == 'danger':
             fill, highlight, foreground = '#412638', '#602f47', RED
         elif self.kind == 'selected':
-            fill, highlight, foreground = ACTIVE, '#483563', LAVENDER
+            fill, highlight, foreground = ACTIVE, '#5b3b73', LAVENDER
         elif self.kind == 'quiet':
             fill, highlight, foreground = self['bg'], FIELD, LAVENDER
         elif self.nav_icon:
             fill, highlight, foreground = RAIL, FIELD, MUTED
         else:
-            fill, highlight, foreground = FIELD, '#44375c', TEXT
+            fill, highlight, foreground = FIELD, '#513861', TEXT
         fill = blend(fill, highlight, self.hover_level/6)
         if disabled:
-            fill, foreground = (self['bg'] if self.kind == 'quiet' else '#231f32'), '#a59ab9'
+            fill, foreground = (self['bg'] if self.kind == 'quiet' else '#2a2035'), '#a59ab9'
         width = self.winfo_width() if self.winfo_width() > 1 else int(self.cget('width'))
         height = self.winfo_height() if self.winfo_height() > 1 else int(self.cget('height'))
         rounded(self, 1, 1, width-1, height-1, px(15), fill=fill,
@@ -214,6 +219,9 @@ class Button(tk.Canvas):
     def configure(self, cnf=None, **kwargs):
         if cnf:
             kwargs.update(cnf)
+        if kwargs and all(key in ('state','kind','text') and getattr(self,key) == value
+                          for key,value in kwargs.items()):
+            return
         if 'state' in kwargs:
             self.state = kwargs.pop('state')
             super().configure(takefocus=self.state != 'disabled', cursor='arrow' if self.state == 'disabled' else 'hand2')
@@ -267,12 +275,15 @@ class Check(tk.Canvas):
 
     def _draw(self, *args):
         self.delete('all')
+        if hasattr(self, 'underlay'):
+            self.create_image(0, 0, anchor='nw', image=self.underlay)
         selected = self.variable.get()
         rounded(self, 2, px(6), px(20), px(24), px(6), fill=ACCENT if selected else FIELD,
                 outline=ACCENT if selected or self.focused else '#7a91ac', width=2)
         if selected:
             self.create_line(px(6), px(15), px(10), px(19), px(16), px(11), fill=BG, width=2.5, capstyle='round', joinstyle='round')
-        item = self.create_text(px(29), px(6), anchor='nw', text=self.text, fill=MUTED, font=self.font,
+        item = self.create_text(px(29), px(6), anchor='nw', text=self.text,
+                                fill='#f5e6ff' if hasattr(self, 'underlay') else MUTED, font=self.font,
                                 width=max(115, self.winfo_width()-px(32)))
         bounds = self.bbox(item)
         height = max(px(30), bounds[3]+px(5)) if bounds else px(30)
@@ -290,16 +301,23 @@ class Check(tk.Canvas):
 class Progress(tk.Canvas):
     def __init__(self, parent, maximum=100, value=0):
         self.maximum, self.value = maximum, value
-        super().__init__(parent, bg=parent.cget('bg'), height=12, bd=0, highlightthickness=0)
+        self.picture_key = None
+        super().__init__(parent, bg=parent.cget('bg'), height=px(12), bd=0, highlightthickness=0)
         self.bind('<Configure>', self._draw)
 
     def _draw(self, event=None):
+        from ribbon import violet_gradient
+        width, height = max(1, self.winfo_width()), px(12)
+        filled = round(width*min(1, max(0, float(self.value)/max(1, float(self.maximum)))))
+        if self.picture_key == (width, filled):
+            return
+        self.picture_key = (width, filled)
         self.delete('all')
-        width = max(1, self.winfo_width())
-        rounded(self, 0, 0, width, 12, 6, fill=FIELD, outline='')
-        filled = width*min(1, max(0, float(self.value)/max(1, float(self.maximum))))
-        if filled > 0:
-            rounded(self, 0, 0, filled, 12, 6, fill=blend(VIOLET, ACCENT, filled/width), outline='')
+        rounded(self, 0, 0, width, height, height//2, fill=FIELD, outline='')
+        if filled:
+            image = violet_gradient(filled, height, FIELD, height//2, stars=False)
+            self.fill_image = ImageTk.PhotoImage(image, master=self)
+            self.create_image(0, 0, image=self.fill_image, anchor='nw')
 
     def __getitem__(self, name):
         return getattr(self, name) if name in ('maximum', 'value') else super().__getitem__(name)
@@ -355,7 +373,7 @@ def configure(root):
             ('Vertical.Scrollbar.thumb', {'expand': True, 'sticky': 'nswe'})
         ]})
     ])
-    style.configure('Page.Vertical.TScrollbar', background='#4d4665', troughcolor=BG,
+    style.configure('Page.Vertical.TScrollbar', background='#684d7f', troughcolor=BG,
                     darkcolor=FIELD, lightcolor=FIELD, bordercolor=BG, gripcount=0,
                     borderwidth=0, arrowsize=px(8), width=px(8))
     style.map('Page.Vertical.TScrollbar', background=[('disabled', BG), ('active', VIOLET)])

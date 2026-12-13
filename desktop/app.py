@@ -7,7 +7,6 @@ import hmac
 import logging
 import math
 import os
-from pathlib import Path
 import statistics as st
 import sys
 import time
@@ -22,10 +21,11 @@ from detection import (CHECK_SECONDS, MAX_SAMPLES, MIN_SAMPLES, SAMPLE_SECONDS,
                        assess_typing_speed, typing_speed_band)
 from heatmap import HeatField, SpatialWatch
 from metrics import Collector, MouseHeatmap, mean, vector
+from locations import DATA
 from profiles import ProfileStore
+from training import TrainingProgress
 from phone_bridge import PhoneBridge
 
-DATA = Path(__file__).resolve().parent/'data'
 MIN_WINDOWS = MIN_SAMPLES
 FEATURES = {'keyboard': ('hold_ms', 'interval_ms', 'interval_variation'),
             'mouse': ('speed', 'speed_variation', 'turn_radians', 'edge_fraction')}
@@ -393,16 +393,15 @@ class App:
     def finish_learning(self):
         self.record_frame(self.collector.finish(), approved=True)
         self.active = False
-        keyboard = self.profile['keyboard']
-        mouse = self.profile.get('mouse_enrollment', self.profile['mouse'])
-        if len(keyboard) < MIN_SAMPLES or len(mouse) < MIN_SAMPLES or not self.profile.get('approved_heatmaps'):
+        progress = TrainingProgress.from_profile(self.profile)
+        if not progress.ready:
             self.save()
             self.status.set('Training finished, but more activity is needed.')
             self.update_progress()
             missing = []
-            if len(keyboard) < MIN_SAMPLES:
+            if not progress.typing_ready:
                 missing.append('type more')
-            if len(mouse) < MIN_SAMPLES or not self.profile.get('approved_heatmaps'):
+            if not progress.mouse_ready:
                 missing.append('move the mouse more')
             messagebox.showinfo('More activity needed',
                 'Your progress is saved. Start another training session and '+ ' and '.join(missing)+'.', parent=self.root)
@@ -615,7 +614,7 @@ class App:
                     raise OSError('Windows refused the workstation lock request.')
             except OSError:
                 self.logger.exception('Windows workstation lock failed')
-                self.write_log('Windows blocked locking. Details are in data/errors.log.')
+                self.write_log(f'Windows blocked locking. See {self.store.directory / "errors.log"}.')
                 self.risk_text.set('Paused')
                 self.status.set('Windows blocked locking. Protection is paused.')
                 messagebox.showerror('Could not lock PC', 'Windows blocked locking. Press Windows + L.', parent=self.root)
@@ -687,7 +686,7 @@ class App:
             self.reporting_error = True
             try:
                 messagebox.showerror('Tracking paused', 'Something went wrong, so tracking was paused.\n'
-                    'Details are in data/errors.log. You can try Start again.', parent=self.root)
+                    f'See {self.store.directory / "errors.log"}. You can try Start again.', parent=self.root)
             finally:
                 self.reporting_error = False
 
@@ -706,9 +705,11 @@ class App:
         self.training_bar['value'] = elapsed
         self.progress.set(f'{clock_text(total-elapsed)} left' if self.mode == 'train' else
                           ('Preparing protection...' if self.mode == 'building' else 'Training complete'))
-        ready = self.ai is not None and self.mode != 'train'
-        self.keyboard_text.set('Ready' if ready else ('Training' if self.active else 'Training needed'))
-        self.mouse_text.set('Ready' if ready else ('Training' if self.active else 'Training needed'))
+        progress = TrainingProgress.from_profile(self.profile)
+        self.keyboard_text.set(progress.typing_label)
+        self.mouse_text.set(progress.mouse_label)
+        self.training_hint.set('Getting your profile ready…' if self.mode == 'building' else
+                               progress.hint(self.active))
         self.start_text.set(('Training...' if self.mode == 'train' else 'Protection on') if self.active else
                             ('Start training' if self.mode == 'train' else 'Start protection'))
         busy = self.future is not None
@@ -833,6 +834,17 @@ class App:
         if self.phone_window and self.phone_window.winfo_exists():
             self.phone_window.close()
         self.update_phone_status()
+
+    def practice_alert(self):
+        """An isolated example, with no path into real approval or denial handling."""
+        if self.active or self.future is not None or self.mode == 'building':
+            return
+        from dialogs import Dialog
+        preview = Dialog(self.root, 'Practice alert',
+                         'Is this you? You held a key for 1.2 seconds.\n\n'
+                         'This is an example. Either answer leaves your PC unlocked and your profile unchanged.',
+                         question=True, desktop_alert=True, test=True)
+        preview.show()
 
     def test_phone(self):
         if not self.phone.paired:

@@ -38,10 +38,15 @@ public class ListenService extends Service {
             .setContentText(text).setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
+        if (!Client.prefs(this).contains("secret")) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if(Build.VERSION.SDK_INT>=29) startForeground(1,connection("Listening for your PC"),ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(1,connection("Listening for your PC"));
         running = true;
         Client.prefs(this).edit().putBoolean("listening",true).apply();
+        GuardWidget.refresh(this);
         if(worker==null || !worker.isAlive()) {stopping=false; worker=new Thread(this::loop,"Guard-PC-connection"); worker.start();}
         return START_STICKY;
     }
@@ -60,11 +65,13 @@ public class ListenService extends Service {
                 p.edit().putLong("seen",System.currentTimeMillis()).putString("error","").apply();
                 if(alert==null || identifier.equals(p.getString("answered",""))) {p.edit().remove("alert").apply(); notifications.cancel(2);}
                 else {p.edit().putString("alert",alert.toString()).apply(); if(!identifier.equals(last)) showAlert(alert);}
+                GuardWidget.refresh(this);
                 last=identifier; retry=0; notifications.notify(1,connection("Connected to "+state.optString("pc","your PC")));
             } catch(Exception error) {
                 if(stopping) break;
                 String message=error instanceof Client.ApiError && ((Client.ApiError)error).status==401?"Pair this phone again from the PC.":"Waiting for your PC. Check Wi-Fi and Windows Firewall.";
                 Client.prefs(this).edit().putString("error",message).apply(); notifications.notify(1,connection(message));
+                GuardWidget.refresh(this);
                 try {Thread.sleep(Math.min(10000,1000L*(++retry)));} catch(InterruptedException stopped) {break;}
             } finally {if(currentConnection!=null) {currentConnection.disconnect(); currentConnection=null;}}
         }
@@ -93,7 +100,11 @@ public class ListenService extends Service {
         running = false;
         lastReply = 0;
         stopping=true; if(currentConnection!=null) currentConnection.disconnect(); if(worker!=null) worker.interrupt();
-        Client.prefs(this).edit().putBoolean("listening",false).remove("alert").apply(); notifications.cancel(2); stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy();
+        Client.prefs(this).edit().putBoolean("listening",false).remove("alert").apply();
+        GuardWidget.refresh(this);
+        notifications.cancel(2);
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent) {return null;}
 }
