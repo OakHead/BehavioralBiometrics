@@ -18,6 +18,7 @@ from ribbon import violet_gradient
 from tests.test_metrics import FakeInput
 from tests.test_profiles import profile
 from tests.test_workflow import ImmediateExecutor
+from tools.build_windows import build_environment, ssl_data_args
 from training import TrainingProgress
 from ui_theme import px
 from visuals import infinity_frame
@@ -65,6 +66,31 @@ class ReadinessTests(unittest.TestCase):
 
 
 class PackageTests(unittest.TestCase):
+    def test_build_finds_conda_dlls_without_changing_the_parent_path(self):
+        with tempfile.TemporaryDirectory() as folder, patch('sys.base_prefix', folder):
+            dlls = Path(folder) / 'Library' / 'bin'
+            dlls.mkdir(parents=True)
+            original = os.environ['PATH']
+            self.assertEqual(build_environment()['PATH'], original)
+            (Path(folder) / 'conda-meta').mkdir()
+            self.assertEqual(build_environment()['PATH'], str(dlls) + os.pathsep + original)
+            self.assertEqual(os.environ['PATH'], original)
+
+    def test_windows_build_includes_only_the_optional_tls_distrust_list(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = Path(folder)
+            (library / 'phone-key.pem').write_text('unrelated test file')
+            with patch('ssl.__file__', str(library / 'ssl.py')):
+                self.assertEqual(ssl_data_args(), [])
+                distrust = library / 'codex-rejected-cas.pem'
+                distrust.write_text('-----BEGIN TRUSTED CERTIFICATE-----\n'
+                                    '-----END TRUSTED CERTIFICATE-----\n')
+                self.assertEqual(ssl_data_args(), ['--add-data', f'{distrust}:.'])
+                with distrust.open('a') as out:
+                    out.write('-----BEGIN PRIVATE KEY-----\n')
+                with self.assertRaises(ValueError):
+                    ssl_data_args()
+
     def test_frozen_state_survives_relocation_and_extraction(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, LOCALAPPDATA=folder):
             with patch.object(locations, 'FROZEN', True):

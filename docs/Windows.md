@@ -1,27 +1,33 @@
-# Behavioral Guard 3.0.0
+# Behavioral Guard 3.5 on Windows
 
 Behavioral Guard learns how you type and move your mouse on Windows. If your activity changes, it asks whether it’s you. The Android app lets you answer from your phone.
 
 ## Run on another PC
 
-Extract the complete `BehavioralGuard.zip` to a writable folder on a 64-bit Windows 10 or 11 PC. Open **Start BehaviorGuard.cmd**. The `runtime` folder includes Python, Tkinter, and the app's packages. The desktop app can start offline. From a source-only checkout, install 64-bit Python 3.12 with Tkinter and the Python launcher, then run **Setup from source.cmd** once to install the dependencies.
+Open **Behavioral Guard.exe** on a 64-bit Windows 10 or 11 PC. The single-file test build starts offline and includes its own runtime, fonts and shield. Moving the EXE on the same Windows account keeps your data in place. For a source checkout, follow the [setup and build instructions](../README.md#run-from-source).
 
-### Moving from 2.1.0
+### Moving from 2.1 or 3.0
 
-Extract version 3 into a separate folder. Close both apps before copying anything. To keep your training, **copy** the old `data/profiles` folder, `data/settings.json` and, if present, `data/profile.json` into the new app’s `data` folder. Create that folder first if needed. Keep the originals in place. Open one version at a time. On a fresh Windows installation, pair your phone again in **Profile & phone**. Only one PC instance can listen on port 8766 at a time.
+The EXE creates `%LOCALAPPDATA%\Behavioral Guard\data` on first launch. Source runs use `data` in the project root. All paths starting with `data/` below refer to the folder for the version you opened.
+
+To keep your training, close both versions first. Back up any existing destination data. For an empty destination, **copy** the old `data/profiles` folder, `data/settings.json` and, if present, `data/profile.json` into the new data folder. Keep the originals. Avoid overwriting profiles or copying phone credentials. Pair the phone again under **Profile & phone**. Only one PC instance can listen on port 8766 at a time.
 
 Install the new Android APK over the previous version to keep its pairing. After an upgrade, open the app and tap **Listen for alerts** if listening has paused.
 
 ## How to use it
 
-1. Open **Start BehaviorGuard.cmd**.
+1. Open **Behavioral Guard.exe**.
 2. Select your profile, or choose **+ New profile**. Choose a name and a password with at least 10 characters.
 3. Open **Training**. Choose a **Duration** in minutes or seconds, from 10 seconds to 60 minutes.
 4. Select the tracking checkbox, choose **Start training**, and enter your password.
-5. Type and move your mouse normally, here or in your other apps. The timer shows how much time is left. **Pause** saves your progress.
+5. Type and move your mouse normally, here or in your other apps. The hint and sample counts show what you still need. **Map needed** means you need to move the mouse to record a screen area. **Pause** saves your progress.
 6. When there is enough training, protection starts automatically. If more activity is needed, your progress is kept and the app asks for another session.
 
 After pausing, choose **Start protection** on the dashboard. To record more training, open **Training** and choose **Add training**. Your earlier training is kept.
+
+### Preview an alert
+
+While tracking is paused, open **Dashboard → Alerts & activity → Latest alert → Practice alert**. The example asks about a long key hold. Both answers dismiss the example without locking Windows, sending a phone request, teaching the model or adding to the alert history. Practice is unavailable during tracking and model preparation. To test a paired phone, use **Profile & phone → Test alert** instead.
 
 ## Reading the dashboard
 
@@ -41,11 +47,11 @@ The top card shows what’s running and what to do next. The header shows the ph
 
 Password boxes, questions and error messages use the same dark theme. Passwords are hidden by default; use **Show password** to reveal them. Enter continues and Escape cancels. Cancelling a password box does not display an incorrect-password error.
 
-The launcher shows a short starting screen, then opens the app. Its terminal closes immediately. Starting it again brings the existing app forward. If startup fails, details are saved to `data/startup-error.log`.
+The launcher shows a short starting screen, then opens the app. Starting it again brings the existing app forward. If startup fails, check `data/startup-error.log`.
 
 ## What gets checked
 
-Phone alerts are available under **Profile & phone**. Install **BehavioralGuard.apk** from the ZIP or **BehavioralGuard-Android.apk** from the release page and pair it with the desktop QR code. Enter the code shown on the desktop to approve activity on your phone. See **Phone_Setup.md** for setup and the safe test alert.
+Phone alerts are available under **Profile & phone**. Install the local **BehavioralGuard-Android.apk** and pair it with the desktop QR code. Enter the code shown on the desktop to approve activity on your phone. See the [Android guide](Android.md) for setup and the safe test alert.
 
 - Individual key hold times, including a key that is still being held.
 - Typing speed, measured as key presses per second over a rolling two-second window.
@@ -91,7 +97,7 @@ Alerts show **Is this you?** and a short reason in a centered prompt over the di
 - **Yes to a mouse-area or idle alert:** you explicitly approve learning the new cursor behavior for one minute. The recorded pattern can then be updated with that approved activity. Speed and double-maximum key-hold checks stay active during that minute.
 - **No:** the app pauses and requests the Windows lock screen using `LockWorkStation`, the same workstation lock action as Windows+L. It does not learn the rejected behavior. If Windows refuses the request, the app displays an error.
 
-Open the app normally from your Desktop using **Start BehaviorGuard.cmd**. A copy launched inside a restricted automation container may be unable to lock Windows. A failed lock now records the Windows error in `data/errors.log`. A successful API call means the lock was requested; Windows completes the operation asynchronously.
+A failed lock records the Windows error in `data/errors.log`. A successful request returns before Windows finishes locking the workstation.
 
 The Yes response is manual confirmation. Anyone using the unlocked PC can select it, so this prototype should be used alongside your normal Windows security.
 
@@ -132,12 +138,9 @@ An abrupt crash can lose up to the last five seconds since the most recent autom
 
 ## Setup and tests
 
-Requires Windows, Python with Tkinter, and the packages in `requirements.txt`. No extra packages were added for these changes.
+Follow the [source setup instructions](../README.md#run-from-source). The app dependencies are in `desktop/requirements.txt`. The single-file build uses `tools/windows-requirements.txt`. Run the tests from the repository root.
 
 ```powershell
-# With the portable ZIP
-.\runtime\python.exe -E -s -B -m unittest discover -v
-# With Setup from source.cmd
 .\.venv\Scripts\python.exe -m unittest discover -v
 ```
 
@@ -147,4 +150,4 @@ Internally, a local Isolation Forest model checks typing rhythm. A separate spee
 
 ## Logo
 
-The app and loading window use the simple, text-free mint shield in `assets/shield.png`, also used as the window icon. The displayed app name is **Behavioral Guard**. The existing **Start BehaviorGuard.cmd** filename is kept so existing shortcuts still work.
+The app and loading window use the mint shield in `assets/shield.png` as the window icon. The Windows build also uses it for the EXE icon.

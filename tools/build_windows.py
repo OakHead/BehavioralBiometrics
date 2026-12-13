@@ -1,6 +1,8 @@
 """Build the windowed, single-file Windows app. No local data goes into this build."""
 import argparse
+import os
 from pathlib import Path
+import ssl
 import subprocess
 import sys
 
@@ -9,6 +11,32 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT/'desktop'))
 from branding import APP_NAME, VERSION, LOGO
+
+
+def build_environment():
+    # A venv made from Miniforge can load Tk and OpenSSL even though
+    # PyInstaller cannot find their DLLs without the base environment's bin.
+    env = os.environ.copy()
+    base = Path(sys.base_prefix)
+    dlls = base / 'Library' / 'bin'
+    if (base / 'conda-meta').is_dir() and dlls.is_dir():
+        env['PATH'] = os.pathsep.join([str(dlls), env.get('PATH', '')])
+    return env
+
+
+def ssl_data_args():
+    # Some Python distributions load a CA distrust list next to ssl.py when
+    # creating any TLS context, including the phone server's. PyInstaller
+    # bundles ssl.py at the extraction root but misses this runtime file.
+    distrust = Path(ssl.__file__).with_name('codex-rejected-cas.pem')
+    if not distrust.is_file():
+        return []
+    # Only package this distribution's certificate list, never a key or a
+    # directory of PEM files from the PC.
+    contents = distrust.read_bytes()
+    if b'-----BEGIN TRUSTED CERTIFICATE-----' not in contents or b'PRIVATE KEY' in contents:
+        raise ValueError('Unexpected contents in the Python TLS certificate list.')
+    return ['--add-data', f'{distrust}:.']
 
 
 def version_info():
@@ -45,8 +73,9 @@ def main():
         '--name', APP_NAME, '--distpath', output, '--workpath', build/'cache', '--specpath', build,
         '--icon', icon, '--version-file', info, '--hidden-import', 'app',
         '--paths', ROOT/'desktop', '--add-data', str(ROOT/'assets')+':assets',
+        *ssl_data_args(),
         '--exclude-module', 'pytest', '--exclude-module', 'matplotlib',
-        ROOT/'desktop'/'launch.py'], check=True, cwd=ROOT)
+        ROOT/'desktop'/'launch.py'], check=True, cwd=ROOT, env=build_environment())
     print('Built', output/(APP_NAME+'.exe'))
 
 

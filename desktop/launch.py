@@ -179,7 +179,8 @@ class Starter:
 def main():
     lock = None
     try:
-        DATA.mkdir(exist_ok=True)
+        # A first launch from the single-file build has no app folder yet.
+        DATA.mkdir(parents=True, exist_ok=True)
         if os.name == 'nt':
             name = 'Local\\BehaviorGuard-'+hashlib.sha256(str(DATA).lower().encode()).hexdigest()[:24]
             lock = InstanceLock(name)

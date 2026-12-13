@@ -7,9 +7,25 @@ import time
 import tkinter as tk
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 import uuid
 
-from launch import InstanceLock, Starter
+from launch import InstanceLock, Starter, main
+
+
+class FirstRunTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'nt', 'Windows launcher')
+    def test_launcher_creates_missing_app_folder_before_opening_logs(self):
+        with tempfile.TemporaryDirectory() as local:
+            data = Path(local) / 'Behavioral Guard' / 'data'
+            with (patch('launch.DATA', data), patch('launch.ctypes.windll') as windows,
+                  patch('launch.faulthandler'), patch('tkinter.Tk') as root,
+                  patch('launch.Starter') as starter):
+                main()
+                self.assertTrue((data / 'fatal-errors.log').is_file())
+                starter.assert_called_once_with(root.return_value)
+                root.return_value.mainloop.assert_called_once_with()
+                windows.user32.MessageBoxW.assert_not_called()
 
 
 class StartupTests(unittest.TestCase):

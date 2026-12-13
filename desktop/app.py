@@ -881,7 +881,7 @@ if __name__ == '__main__':
         ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     except (AttributeError, OSError):
         ctypes.windll.user32.SetProcessDPIAware()
-    DATA.mkdir(exist_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
     with (DATA/'fatal-errors.log').open('a', encoding='utf-8') as fatal_log:
         faulthandler.enable(file=fatal_log)
         root = tk.Tk()
