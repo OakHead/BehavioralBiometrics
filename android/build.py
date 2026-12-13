@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT.parent
 FONTS = PROJECT/'assets/fonts'
 FONT_RESOURCES = {
-    'Anton-Regular.ttf': 'anton.ttf',
-    'ChakraPetch-Regular.ttf': 'chakra_petch.ttf',
-    'ChakraPetch-SemiBold.ttf': 'chakra_petch_semibold.ttf',
+    'Inter-Regular.ttf': 'inter_regular.ttf',
+    'Inter-SemiBold.ttf': 'inter_semibold.ttf',
+    'Inter-Bold.ttf': 'inter_bold.ttf',
 }
 
 
@@ -78,10 +78,13 @@ def build_apk(build, tools, platform, java, javac, keytool, library):
         for notice in (ROOT/'LICENSE-ZXING.txt',ROOT/'NOTICE-ZXING.txt'):
             if notice.exists():
                 archive.write(notice,'assets/'+notice.name)
-        for notice in (FONTS/'Anton-OFL.txt', FONTS/'ChakraPetch-OFL.txt'):
+        for notice in (FONTS/'Inter-OFL.txt',):
             archive.write(notice, 'assets/licenses/'+notice.name)
     run('Aligning APK', [tools/'zipalign.exe','-f','4',build/'unsigned.apk',build/'aligned.apk'])
-    signing = PROJECT/'data/android-signing'
+    signing = Path(os.environ.get('BG_SIGNING_DIR', PROJECT/'data/android-signing'))
+    if 'BG_SIGNING_DIR' in os.environ and not all(
+            (signing/name).is_file() for name in ('phone-signing.p12', 'signing.json')):
+        raise SystemExit('BG_SIGNING_DIR must contain an existing signing key and its settings.')
     signing.mkdir(parents=True,exist_ok=True)
     password_file = signing/'signing.json'
     if password_file.exists():
